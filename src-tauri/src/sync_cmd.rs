@@ -104,7 +104,15 @@ pub fn sync_keygen() -> Result<KeyPair, String> {
 }
 
 #[tauri::command]
-pub fn sync_device_name() -> String {
+pub async fn sync_device_name(app: AppHandle) -> String {
+    #[cfg(target_os = "android")]
+    if let Ok(name) = crate::android::device_name(&app).await.map(|n| n.trim().chars().take(64).collect::<String>()) {
+        if !name.is_empty() {
+            return name;
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .ok()

@@ -3,6 +3,7 @@ package com.lockpin.app
 import android.app.Activity
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
@@ -82,6 +83,20 @@ class LockPinPlugin(private val activity: Activity) : Plugin(activity) {
     } finally {
       data.fill(0)
     }
+  }
+
+  @Command
+  fun deviceName(invoke: Invoke) {
+    val resolver = activity.contentResolver
+    val userName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME) else null
+    val samsungName = try {
+      Settings.System.getString(resolver, "device_name")
+    } catch (e: SecurityException) {
+      null
+    }
+    val model = if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) Build.MODEL else "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}"
+    val name = listOf(userName, samsungName).firstOrNull { !it.isNullOrBlank() } ?: model
+    invoke.resolve(JSObject().apply { put("name", name.trim()) })
   }
 
   @Command

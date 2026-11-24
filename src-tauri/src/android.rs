@@ -81,6 +81,16 @@ pub async fn save_file<R: Runtime>(app: &AppHandle<R>, filename: String, data: V
     Ok(out.saved)
 }
 
+#[derive(Deserialize)]
+struct Name {
+    name: String,
+}
+
+pub async fn device_name<R: Runtime>(app: &AppHandle<R>) -> Result<String, String> {
+    let out: Name = call(app, "deviceName", ()).await?;
+    Ok(out.name)
+}
+
 pub async fn biometric_available<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     let out: Status = call(app, "biometricStatus", ()).await?;
     Ok(out.available)
