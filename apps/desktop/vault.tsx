@@ -10,6 +10,7 @@ import { readText, writeText } from '@tauri-apps/plugin-clipboard-manager';
 import type { VaultItem, VaultItemType, VaultData } from '@core/vault/types';
 import { searchItems, addItem, updateItem, deleteItem, restoreItem, emptyTrash, addAttachment } from '@core/vault/storage';
 import { exportVault } from '@core/vault/storage';
+import { exportBitwardenJson, importBitwardenJson } from '@core/vault/bitwarden';
 import { parseBitwardenCsv, parseChromeCsv, parseGenericCsv, parseAegisJson, parse2fasJson, parseOtpauthList, importItems } from '@core/vault/import';
 import type { ImportResult } from '@core/vault/import';
 import { readQrFromFile } from './qr';
@@ -41,9 +42,12 @@ const FILTER_LABEL: Partial<Record<FilterType, string>> = {
   card: 'Cartões', note: 'Notas', identity: 'Identidades', passkey: 'Passkeys',
 };
 
-type ImportFormat = 'bitwarden' | 'chrome' | 'generic' | 'google' | 'aegis' | '2fas' | 'otpauth';
+type ImportFormat = 'bitwarden-json' | 'bitwarden' | 'chrome' | 'generic' | 'google' | 'aegis' | '2fas' | 'otpauth';
+
+type ExportFormat = 'bitwarden' | 'lockpin';
 
 const IMPORT_HINT: Record<ImportFormat, string> = {
+  'bitwarden-json': 'Bitwarden: Ferramentas > Exportar cofre > .json, de preferência "Protegido por senha". Aceita também arquivos exportados pelo LockPin nesse formato. Logins com TOTP viram também um item de Autenticador.',
   bitwarden: 'Bitwarden: Ferramentas > Exportar cofre > .csv. Logins com TOTP viram também um item de Autenticador.',
   chrome: 'Chrome: Gerenciador de senhas > Configurações > Exportar senhas.',
   generic: 'Colunas aceitas: title/name, username, password, url, note.',
@@ -53,8 +57,9 @@ const IMPORT_HINT: Record<ImportFormat, string> = {
   otpauth: 'Um link otpauth://totp/... por linha. Também aceita prints de QR code de cada serviço.',
 };
 
-function runImport(format: ImportFormat, text: string): ImportResult {
+async function runImport(format: ImportFormat, text: string, password: string): Promise<ImportResult> {
   switch (format) {
+    case 'bitwarden-json': return importBitwardenJson(text, password);
     case 'bitwarden': return { items: parseBitwardenCsv(text), skipped: 0 };
     case 'chrome': return { items: parseChromeCsv(text), skipped: 0 };
     case 'generic': return { items: parseGenericCsv(text), skipped: 0 };
@@ -113,6 +118,10 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   const importFileRef = useRef<HTMLInputElement>(null);
   const importQrRef = useRef<HTMLInputElement>(null);
   const [exportPassword, setExportPassword] = useState('');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('bitwarden');
+  const [importPassword, setImportPassword] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const { addToast } = useToast();
   const { theme, setTheme, palette, setPalette } = useTheme();
   const [showSettings, setShowSettings] = useState(false);
@@ -332,7 +341,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
       style={{ display: 'flex', height: '100vh', background: 'var(--canvas)', overflow: 'hidden' }}
       onDragOver={e => { e.preventDefault(); setDragOver(true); }}
       onDragLeave={() => setDragOver(false)}
-      onDrop={e => { e.preventDefault(); setDragOver(false); handleAttachDrop(e, vault, onVaultChange, selectedItem?.id ?? null, addToast, masterPassword).catch(() => {}); }}
+      onDrop={e => { e.preventDefault(); setDragOver(false); handleAttachDrop(e, vault, onVaultChange, selectedItem?.id ?? null, addToast, masterPassword).catch(err => addToast({ type: 'error', title: 'Falha ao anexar', description: err instanceof Error ? err.message : undefined })); }}
     >
       {dragOver && <div style={{
         position: 'fixed', inset: 8, zIndex: 9999, borderRadius: 10,
@@ -642,6 +651,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             <label className="field-label" htmlFor="import-format">Origem</label>
             <select id="import-format" className="input" value={importFormat} onChange={e => setImportFormat(e.target.value as ImportFormat)}>
               <optgroup label="Senhas">
+                <option value="bitwarden-json">Bitwarden (JSON, inclusive protegido por senha)</option>
                 <option value="bitwarden">Bitwarden (CSV)</option>
                 <option value="chrome">Chrome (CSV)</option>
                 <option value="generic">CSV genérico</option>
@@ -684,15 +694,29 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
               }} />
             </div>
           </div>
-          <Button onClick={() => {
+          {importFormat === 'bitwarden-json' && (
+            <div>
+              <label className="field-label" htmlFor="import-password">Senha do arquivo</label>
+              <input
+                id="import-password" type="password" autoComplete="off" className="input"
+                value={importPassword} onChange={e => setImportPassword(e.target.value)}
+              />
+              <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 6 }}>Só para arquivos protegidos por senha.</p>
+            </div>
+          )}
+          <Button onClick={async () => {
             if (!importCsv.trim()) { addToast({ type: 'error', title: 'Cole o conteúdo primeiro' }); return; }
             let result: ImportResult;
+            setImporting(true);
             try {
-              result = runImport(importFormat, importCsv);
+              result = await runImport(importFormat, importCsv, importPassword);
             } catch (err) {
               addToast({ type: 'error', title: 'Não foi possível importar', description: err instanceof Error ? err.message : undefined });
               return;
+            } finally {
+              setImporting(false);
             }
+            setImportPassword('');
             if (result.items.length === 0) { addToast({ type: 'error', title: 'Nenhum item encontrado', description: result.skipped ? `${result.skipped} entrada(s) ignorada(s) por formato não suportado.` : undefined }); return; }
             onVaultChange(importItems(vault, result.items));
             setImportCsv('');
@@ -700,10 +724,14 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             addToast({
               type: 'success',
               title: `${result.items.length} item(ns) importados`,
-              description: result.skipped ? `${result.skipped} entrada(s) ignorada(s): só contas TOTP são suportadas.` : undefined,
+              description: result.skipped
+                ? importFormat === 'bitwarden-json'
+                  ? `${result.skipped} item(ns) ignorado(s): tipo sem equivalente no LockPin.`
+                  : `${result.skipped} entrada(s) ignorada(s): só contas TOTP são suportadas.`
+                : undefined,
             });
-          }} disabled={!importCsv.trim()}>
-            Importar itens
+          }} disabled={!importCsv.trim() || importing}>
+            {importing ? 'Importando…' : 'Importar itens'}
           </Button>
         </div>
       </Modal>
@@ -711,28 +739,49 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
       {/* Export Vault */}
       <Modal open={showExport} onClose={() => setShowExport(false)} title="Exportar vault" size="sm">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div>
+            <label className="field-label" htmlFor="export-format">Formato</label>
+            <select id="export-format" className="input" value={exportFormat} onChange={e => setExportFormat(e.target.value as ExportFormat)}>
+              <option value="bitwarden">Bitwarden (JSON protegido por senha)</option>
+              <option value="lockpin">LockPin (.enc)</option>
+            </select>
+          </div>
           <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5 }}>
-            O arquivo exportado é cifrado com AES-256-GCM usando a senha abaixo. Ela será pedida para importar.
+            {exportFormat === 'bitwarden'
+              ? 'Cifrado com AES-256 e HMAC-SHA256, chave derivada da senha abaixo com PBKDF2 (600.000 iterações). Pode ser importado no Bitwarden, no Vaultwarden e no próprio LockPin. Anexos não são incluídos.'
+              : 'Cópia completa do vault, cifrada com AES-256-GCM usando a senha abaixo. Ainda não há como importar este formato; para trocar de aparelho ou de app, use o formato Bitwarden.'}
           </p>
           <div>
-            <label className="field-label">Senha do arquivo</label>
+            <label className="field-label" htmlFor="export-password">Senha do arquivo</label>
             <input
-              type="password" value={exportPassword}
+              id="export-password" type="password" value={exportPassword} autoComplete="new-password"
               onChange={e => setExportPassword(e.target.value)}
               className="input"
             />
           </div>
           <Button onClick={async () => {
             if (!exportPassword) { addToast({ type: 'error', title: 'Defina uma senha' }); return; }
+            setExporting(true);
             try {
-              const data = await exportVault(vault, exportPassword);
-              await saveFile(`lockpin-export-${Date.now()}.enc`, new TextEncoder().encode(data));
+              if (exportFormat === 'bitwarden') {
+                const { file, passkeysAsNotes, withAttachments } = await exportBitwardenJson(vault, exportPassword);
+                await saveFile(`lockpin-bitwarden-${Date.now()}.json`, new TextEncoder().encode(file));
+                const avisos = [
+                  passkeysAsNotes ? `${passkeysAsNotes} passkey(s) exportada(s) como nota` : '',
+                  withAttachments ? `anexos de ${withAttachments} item(ns) não foram incluídos` : '',
+                ].filter(Boolean).join('; ');
+                addToast({ type: 'success', title: 'Vault exportado!', description: avisos || undefined });
+              } else {
+                const data = await exportVault(vault, exportPassword);
+                await saveFile(`lockpin-export-${Date.now()}.enc`, new TextEncoder().encode(data));
+                addToast({ type: 'success', title: 'Vault exportado!' });
+              }
               setExportPassword('');
               setShowExport(false);
-              addToast({ type: 'success', title: 'Vault exportado!' });
             } catch { addToast({ type: 'error', title: 'Falha ao exportar' }); }
-          }} disabled={!exportPassword}>
-            Exportar vault
+            finally { setExporting(false); }
+          }} disabled={!exportPassword || exporting}>
+            {exporting ? 'Exportando…' : 'Exportar vault'}
           </Button>
         </div>
       </Modal>
@@ -755,7 +804,7 @@ function ShareField({ label, value, onChange, placeholder, autoFocus }: {
   );
 }
 
-async function handleAttachDrop(e: React.DragEvent, vault: VaultData, onVaultChange: (v: VaultData) => void, selectedId: string | null, addToast: (t: { type: 'success' | 'error' | 'warning' | 'info'; title: string }) => void, masterPassword?: string) {
+async function handleAttachDrop(e: React.DragEvent, vault: VaultData, onVaultChange: (v: VaultData) => void, selectedId: string | null, addToast: (t: { type: 'success' | 'error' | 'warning' | 'info'; title: string }) => void, masterPassword: string) {
   e.preventDefault();
   const files = Array.from(e.dataTransfer.files);
   if (files.length === 0) return;
@@ -1201,10 +1250,13 @@ function AttachButton({ item, vault, masterPassword, onVaultChange }: { item: Va
       <input ref={inputRef} type="file" style={{ display: 'none' }} onChange={async e => {
         const file = e.target.files?.[0];
         if (!file) { addToast({ type: 'error', title: 'Nenhum arquivo selecionado' }); return; }
-        const updated = await addAttachment(vault, item.id, file, masterPassword);
-        onVaultChange(updated);
-        addToast({ type: 'success', title: 'Arquivo anexado!' });
         e.target.value = '';
+        try {
+          onVaultChange(await addAttachment(vault, item.id, file, masterPassword));
+          addToast({ type: 'success', title: 'Arquivo anexado!' });
+        } catch (err) {
+          addToast({ type: 'error', title: 'Falha ao anexar', description: err instanceof Error ? err.message : undefined });
+        }
       }} />
     </>
   );

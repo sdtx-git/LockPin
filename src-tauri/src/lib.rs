@@ -597,6 +597,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn argon2_matches_bitwarden_sdk_vector() {
+        use base64::engine::general_purpose::STANDARD as BASE64;
+        use base64::Engine;
+        let key = argon2_derive_key(
+            "67t9b5g67$%Dh89n".into(),
+            "kkiOHj7uzfmfPtLOWSM++0tPthLVZVwM6epStaUC5lU=".into(),
+            32 * 1024,
+            4,
+            2,
+        )
+        .unwrap();
+        assert_eq!(
+            BASE64.decode(key).unwrap(),
+            vec![
+                207, 240, 225, 177, 162, 19, 163, 76, 98, 106, 179, 175, 224, 9, 17, 240, 20, 147,
+                237, 47, 246, 150, 141, 184, 62, 225, 131, 242, 51, 53, 225, 242
+            ]
+        );
+    }
+
+    #[test]
     fn safe_id_accepts_generated_ids() {
         assert!(safe_id("3f2a9c1e-8b7d-4e6f-a1b2-c3d4e5f6a7b8").is_ok());
         assert!(safe_id("decoy-3f2a9c1e-8b7d-4e6f-a1b2-c3d4e5f6a7b8").is_ok());

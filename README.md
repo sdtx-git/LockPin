@@ -57,7 +57,8 @@ A maioria dos gerenciadores de senhas guarda seus dados na nuvem deles e cobra u
 | **Vários cofres** | Um cofre independente por senha mestra, coexistindo na mesma máquina |
 | **Tipos de item** | Senhas, sementes TOTP, passkeys, cartões de crédito, notas seguras, identidades |
 | **TOTP** | Autenticador embutido — gera códigos no app (SHA-1/256/512, 6–8 dígitos, qualquer período); aceita links `otpauth://` e imagens de QR code |
-| **Importação** | Bitwarden, Chrome e CSV genérico; autenticadores do Google Authenticator (QR de transferência), Aegis (JSON sem criptografia), 2FAS (sem senha) e listas `otpauth://` |
+| **Importação** | Bitwarden (JSON, inclusive protegido por senha, e CSV), Chrome e CSV genérico; autenticadores do Google Authenticator (QR de transferência), Aegis (JSON sem criptografia), 2FAS (sem senha) e listas `otpauth://` |
+| **Exportação** | JSON protegido por senha no formato do Bitwarden (PBKDF2-SHA256 com 600.000 iterações, AES-256-CBC e HMAC-SHA256), que o próprio LockPin também importa; anexos não são incluídos |
 | **Arquivos seguros** | Anexos de até 50 MB por item, guardados como blobs criptografados |
 | **Pastas** | Organização em pastas coloridas; arquivos guardados por pasta |
 | **Lixeira** | Exclusão reversível, com restauração e esvaziamento |

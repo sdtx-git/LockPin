@@ -57,7 +57,8 @@ Most password managers store your data in their cloud and charge a monthly fee f
 | **Multi-vault** | One independent vault per master password, coexisting on the same machine |
 | **Item types** | Passwords, TOTP seeds, passkeys, credit cards, secure notes, identities |
 | **TOTP** | Built-in authenticator — generates codes in-app (SHA-1/256/512, 6–8 digits, any period); accepts `otpauth://` links and QR code images |
-| **Import** | Bitwarden, Chrome and generic CSV; authenticators from Google Authenticator (transfer QR), Aegis (plain JSON), 2FAS (no password) and `otpauth://` lists |
+| **Import** | Bitwarden (JSON, including password-protected, and CSV), Chrome and generic CSV; authenticators from Google Authenticator (transfer QR), Aegis (plain JSON), 2FAS (no password) and `otpauth://` lists |
+| **Export** | Password-protected JSON in the Bitwarden format (PBKDF2-SHA256 with 600,000 iterations, AES-256-CBC and HMAC-SHA256), which LockPin also imports; attachments are not included |
 | **Secure files** | Attach files up to 50 MB per item, stored as encrypted blobs |
 | **Folders** | Organize items with color-coded folders; files stored per folder |
 | **Trash** | Soft-delete with restore and empty-trash support |

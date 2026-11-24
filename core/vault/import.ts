@@ -46,7 +46,7 @@ function csvRecords(text: string): Record<string, string>[] {
   return rows.map(values => Object.fromEntries(keys.map((k, i) => [k, values[i] ?? ''])));
 }
 
-function totpItem(a: TotpAccount, title?: string): Partial<VaultItem> {
+export function totpItem(a: TotpAccount, title?: string): Partial<VaultItem> {
   return {
     type: 'totp',
     title: title || a.issuer || a.account || 'Autenticador',
@@ -57,7 +57,7 @@ function totpItem(a: TotpAccount, title?: string): Partial<VaultItem> {
   };
 }
 
-function totpFromValue(value: string): TotpAccount | null {
+export function totpFromValue(value: string): TotpAccount | null {
   const text = value.trim();
   if (!text) return null;
   if (text.toLowerCase().startsWith('otpauth://')) return parseOtpauthUri(text);
@@ -279,11 +279,14 @@ export function importItems(vault: VaultData, items: Partial<VaultItem>[]): Vaul
     password: item.password || '',
     totpSeed: item.totpSeed || undefined,
     totpOptions: item.totpOptions,
+    card: item.card,
+    identity: item.identity,
+    passkey: item.passkey,
     note: item.note || '',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
     tags: item.tags || [],
-    favorite: false,
+    favorite: item.favorite ?? false,
     ownerId: '',
     collectionIds: [],
     sharedWith: [],

@@ -182,22 +182,17 @@ export async function emptyTrash(vault: VaultData): Promise<VaultData> {
 
 export async function addAttachment(
   vault: VaultData, itemId: string, file: File,
-  masterPassword?: string,
+  masterPassword: string,
 ): Promise<VaultData> {
+  if (!masterPassword) throw new Error('Senha mestra ausente: o anexo não pode ser cifrado.');
   const id = generateId();
   const raw = await file.arrayBuffer();
-  let encBytes: ArrayBuffer;
-  if (masterPassword) {
-    const salt = crypto.getRandomValues(new Uint8Array(16));
-    const key = await deriveKey(masterPassword, salt);
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, raw);
-    const full = new Uint8Array(ciphertext);
-    const header = new Uint8Array([...salt, ...iv, ...full]);
-    encBytes = header.buffer;
-  } else {
-    encBytes = raw;
-  }
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await deriveKey(masterPassword, salt);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, raw);
+  const full = new Uint8Array(ciphertext);
+  const encBytes = new Uint8Array([...salt, ...iv, ...full]).buffer;
   await invoke('attachment_write', { itemId, attachmentId: id, data: [...new Uint8Array(encBytes)] });
   const att: VaultAttachment = {
     id, name: file.name, mimeType: file.type, size: file.size,
@@ -208,9 +203,9 @@ export async function addAttachment(
   });
 }
 
-export async function readAttachmentData(itemId: string, attachmentId: string, masterPassword?: string): Promise<Uint8Array> {
+export async function readAttachmentData(itemId: string, attachmentId: string, masterPassword: string): Promise<Uint8Array> {
+  if (!masterPassword) throw new Error('Senha mestra ausente: o anexo não pode ser decifrado.');
   const raw = new Uint8Array(await invoke<number[]>('attachment_read', { itemId, attachmentId }));
-  if (!masterPassword) return raw;
   const salt = raw.slice(0, 16);
   const iv = raw.slice(16, 28);
   const ciphertext = raw.slice(28);
