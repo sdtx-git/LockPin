@@ -1,5 +1,7 @@
 package com.lockpin.app
 
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Bundle
 import android.view.View
 import android.view.WindowManager
@@ -8,6 +10,22 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
+  private val multicastLock: WifiManager.MulticastLock? by lazy {
+    (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+      ?.createMulticastLock("lockpin-discovery")
+      ?.apply { setReferenceCounted(false) }
+  }
+
+  override fun onResume() {
+    super.onResume()
+    multicastLock?.acquire()
+  }
+
+  override fun onPause() {
+    multicastLock?.release()
+    super.onPause()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
     enableEdgeToEdge()

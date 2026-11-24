@@ -262,7 +262,7 @@ A segurança do LockPin se apoia em três pilares:
 - [x] Suporte a Linux
 - [x] Modo portátil (uma pasta no pendrive para Windows e Linux)
 - [ ] Android (layout mobile e build de release assinado prontos; validação em aparelho e publicação pendentes)
-- [ ] Sincronização entre desktop e celular pela rede local, com criptografia ponta a ponta, sem nuvem (pronta entre desktops; falta o Android)
+- [ ] Sincronização entre desktop e celular pela rede local, com criptografia ponta a ponta, sem nuvem (pronta entre desktops; no Android, implementada e aguardando validação em aparelho)
 - [ ] Builds do Windows com assinatura de código
 - [ ] Suporte a macOS
 - [ ] Desbloqueio biométrico no Linux

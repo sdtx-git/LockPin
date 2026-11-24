@@ -262,7 +262,7 @@ LockPin's security rests on three pillars:
 - [x] Linux support
 - [x] Portable mode (one USB folder for Windows and Linux)
 - [ ] Android (mobile layout and signed release build done; on-device validation and publishing pending)
-- [ ] Sync between desktop and phone over the local network, end-to-end encrypted, no cloud (done between desktops; Android pending)
+- [ ] Sync between desktop and phone over the local network, end-to-end encrypted, no cloud (done between desktops; on Android, implemented and awaiting on-device validation)
 - [ ] Code-signed Windows builds
 - [ ] macOS support
 - [ ] Biometric unlock on Linux
