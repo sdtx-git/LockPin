@@ -261,7 +261,7 @@ LockPin's security rests on three pillars:
 - [ ] macOS support
 - [ ] Biometric unlock on Linux
 - [ ] Browser extension (autofill)
-- [ ] Encrypted export / import (Bitwarden-compatible format)
+- [x] Encrypted export / import (Bitwarden-compatible format)
 - [ ] Password sharing via encrypted QR code
 - [ ] YubiKey as second factor
 

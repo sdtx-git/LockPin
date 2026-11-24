@@ -413,6 +413,13 @@ fn delete_auth(vault_id: String) -> Result<(), String> {
 
 // Fora do Windows o webview não trata downloads; grava direto em Downloads.
 // Retorna false quando o download deve seguir pelo próprio webview.
+#[cfg_attr(target_os = "windows", allow(dead_code))]
+fn downloads_dir(download: Result<PathBuf, String>, home: Result<PathBuf, String>) -> Result<PathBuf, String> {
+    download
+        .or_else(|_| home.map(|h| h.join("Downloads")))
+        .map_err(|_| "Pasta de downloads e pasta pessoal não encontradas".to_string())
+}
+
 #[tauri::command]
 fn save_download(app: tauri::AppHandle, filename: String, data: Vec<u8>) -> Result<bool, String> {
     #[cfg(target_os = "windows")]
@@ -425,8 +432,11 @@ fn save_download(app: tauri::AppHandle, filename: String, data: Vec<u8>) -> Resu
         let name = std::path::Path::new(&filename);
         let stem = name.file_stem().ok_or("invalid filename")?.to_string_lossy().to_string();
         let ext = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-        let dir = app.path().download_dir().map_err(|e| e.to_string())?;
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dir = downloads_dir(
+            app.path().download_dir().map_err(|e| e.to_string()),
+            app.path().home_dir().map_err(|e| e.to_string()),
+        )?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
 
         // não sobrescreve arquivo existente
         let mut path = dir.join(format!("{}{}", stem, ext));
@@ -595,6 +605,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn downloads_dir_falls_back_to_home_downloads() {
+        let xdg = PathBuf::from("/home/u/Baixados");
+        let home = PathBuf::from("/home/u");
+        assert_eq!(downloads_dir(Ok(xdg.clone()), Ok(home.clone())).unwrap(), xdg);
+        assert_eq!(
+            downloads_dir(Err("sem xdg".into()), Ok(home)).unwrap(),
+            PathBuf::from("/home/u/Downloads")
+        );
+        assert!(downloads_dir(Err("sem xdg".into()), Err("sem home".into())).is_err());
+    }
 
     #[test]
     fn argon2_matches_bitwarden_sdk_vector() {

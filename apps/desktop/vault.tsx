@@ -778,8 +778,9 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
               }
               setExportPassword('');
               setShowExport(false);
-            } catch { addToast({ type: 'error', title: 'Falha ao exportar' }); }
-            finally { setExporting(false); }
+            } catch (err) {
+              addToast({ type: 'error', title: 'Falha ao exportar', description: err instanceof Error ? err.message : typeof err === 'string' ? err : undefined });
+            } finally { setExporting(false); }
           }} disabled={!exportPassword || exporting}>
             {exporting ? 'Exportando…' : 'Exportar vault'}
           </Button>

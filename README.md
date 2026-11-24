@@ -261,7 +261,7 @@ A segurança do LockPin se apoia em três pilares:
 - [ ] Suporte a macOS
 - [ ] Desbloqueio biométrico no Linux
 - [ ] Extensão de navegador (preenchimento automático)
-- [ ] Exportação / importação criptografada (formato compatível com Bitwarden)
+- [x] Exportação / importação criptografada (formato compatível com Bitwarden)
 - [ ] Compartilhamento de senhas por QR code criptografado
 - [ ] YubiKey como segundo fator
 
