@@ -59,7 +59,8 @@ A maioria dos gerenciadores de senhas guarda seus dados na nuvem deles e cobra u
 | **TOTP** | Autenticador embutido — gera códigos no app (SHA-1/256/512, 6–8 dígitos, qualquer período); aceita links `otpauth://` e imagens de QR code |
 | **Importação** | Bitwarden (JSON, inclusive protegido por senha, e CSV), Chrome e CSV genérico; autenticadores do Google Authenticator (QR de transferência), Aegis (JSON sem criptografia), 2FAS (sem senha) e listas `otpauth://` |
 | **Exportação** | JSON protegido por senha no formato do Bitwarden (PBKDF2-SHA256 com 600.000 iterações, AES-256-CBC e HMAC-SHA256), que o próprio LockPin também importa; anexos não são incluídos |
-| **Sincronização** | Entre aparelhos na mesma rede, sem nuvem: pareamento por código de 6 dígitos (SPAKE2) e canal cifrado ponta a ponta (Noise); itens mais recentes vencem e exclusões são avisadas. Anexos e pastas seguras não são sincronizados |
+| **Sincronização** | Entre aparelhos na mesma rede, sem nuvem: descoberta por multicast com varredura da sub-rede e IPs manuais como reserva; pareamento por código de 6 dígitos (SPAKE2) e canal cifrado ponta a ponta (Noise); itens mais recentes vencem e exclusões são avisadas. Anexos e pastas seguras não são sincronizados |
+| **Envio para aparelho próximo** | Arquivos de pastas seguras (ou uma pasta inteira) e itens do cofre vão direto para outro aparelho na mesma rede, sem pareamento prévio: o destino fica visível por 10 minutos, os dois mostram o mesmo código de 6 dígitos (Noise) e o destino escolhe a pasta segura e a senha onde guardar |
 | **Compartilhamento** | Um item vira um QR cifrado (AES-256-GCM) mais um código de 16 caracteres passado por outro canal; vale por 10 minutos e é importado lendo o QR de uma foto ou print |
 | **Arquivos seguros** | Anexos de até 50 MB por item, guardados como blobs criptografados |
 | **Pastas** | Organização em pastas coloridas; arquivos guardados por pasta |

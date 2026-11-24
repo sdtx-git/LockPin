@@ -59,7 +59,8 @@ Most password managers store your data in their cloud and charge a monthly fee f
 | **TOTP** | Built-in authenticator — generates codes in-app (SHA-1/256/512, 6–8 digits, any period); accepts `otpauth://` links and QR code images |
 | **Import** | Bitwarden (JSON, including password-protected, and CSV), Chrome and generic CSV; authenticators from Google Authenticator (transfer QR), Aegis (plain JSON), 2FAS (no password) and `otpauth://` lists |
 | **Export** | Password-protected JSON in the Bitwarden format (PBKDF2-SHA256 with 600,000 iterations, AES-256-CBC and HMAC-SHA256), which LockPin also imports; attachments are not included |
-| **Sync** | Between devices on the same network, no cloud: pairing with a 6-digit code (SPAKE2) and an end-to-end encrypted channel (Noise); newest items win and deletions are reported. Attachments and secure folders are not synced |
+| **Sync** | Between devices on the same network, no cloud: multicast discovery with a subnet sweep and manual IPs as fallback; pairing with a 6-digit code (SPAKE2) and an end-to-end encrypted channel (Noise); newest items win and deletions are reported. Attachments and secure folders are not synced |
+| **Nearby send** | Secure-folder files (or a whole folder) and vault items go straight to another device on the same network, no prior pairing: the receiver is visible for 10 minutes, both show the same 6-digit code (Noise) and the receiver picks the secure folder and password to store them in |
 | **Sharing** | An item becomes an encrypted QR code (AES-256-GCM) plus a 16-character code sent through another channel; valid for 10 minutes and imported by reading the QR from a photo or screenshot |
 | **Secure files** | Attach files up to 50 MB per item, stored as encrypted blobs |
 | **Folders** | Organize items with color-coded folders; files stored per folder |

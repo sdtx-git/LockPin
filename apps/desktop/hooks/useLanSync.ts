@@ -4,10 +4,10 @@ import type { VaultData } from '@core/vault/types';
 import type { HybridClock } from '@core/sync/hlc';
 import { mergeVault, toPayload } from '@core/sync/merge';
 import {
-  cancelPairing, createSyncStore, joinPairing, loadSyncStore, offerPairing, parsePayload,
-  publishPayload, saveSyncStore, setSyncPeers, startSync, stopSync, syncNow,
+  answerNearby, cancelPairing, createSyncStore, joinPairing, loadSyncStore, offerPairing, parsePayload,
+  publishPayload, saveSyncStore, sendNearby, setManualAddresses, setReceiving, setSyncPeers, startSync, stopSync, syncNow,
 } from '@core/sync/client';
-import type { OnlinePeer, PeerInfo, SyncStore } from '@core/sync/client';
+import type { IncomingOffer, NearbyReceived, NearbySendEvent, OnlinePeer, PeerInfo, SyncStore } from '@core/sync/client';
 
 type Notify = (t: { type: 'success' | 'error' | 'warning' | 'info'; title: string; description?: string }) => void;
 
@@ -23,6 +23,18 @@ export interface LanSync {
   join: (code: string) => Promise<PeerInfo>;
   unpair: (peerId: string) => Promise<void>;
   syncNow: () => Promise<void>;
+  deviceName: string;
+  addresses: string[];
+  receivingUntil: number | null;
+  incoming: IncomingOffer[];
+  received: NearbyReceived[];
+  sends: Record<string, NearbySendEvent>;
+  startDiscovery: () => Promise<void>;
+  setReceive: (enabled: boolean) => Promise<void>;
+  answer: (session: string, accept: boolean) => Promise<void>;
+  send: (address: string, kind: 'files' | 'item', title: string, meta: string, bodies: string[]) => Promise<string>;
+  dismissReceived: (session: string) => void;
+  setAddresses: (addresses: string[]) => Promise<void>;
 }
 
 interface Options {
@@ -38,6 +50,7 @@ interface Options {
 
 const PUBLISH_DELAY_MS = 800;
 const JOIN_WAIT_MS = 12_000;
+const RECEIVE_MS = 10 * 60 * 1000;
 
 function listNames(names: string[]): string {
   return names.length > 3 ? `${names.slice(0, 3).join(', ')} e mais ${names.length - 3}` : names.join(', ');
@@ -50,6 +63,12 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
   const [lastSync, setLastSync] = useState<Record<string, number>>({});
   const [lastError, setLastError] = useState<string | null>(null);
   const [pairedPeer, setPairedPeer] = useState<PeerInfo | null>(null);
+  const [deviceName, setDeviceName] = useState('');
+  const [addresses, setAddressList] = useState<string[]>([]);
+  const [receivingUntil, setReceivingUntil] = useState<number | null>(null);
+  const [incoming, setIncoming] = useState<IncomingOffer[]>([]);
+  const [received, setReceived] = useState<NearbyReceived[]>([]);
+  const [sends, setSends] = useState<Record<string, NearbySendEvent>>({});
   const storeRef = useRef<SyncStore | null>(null);
   const runningRef = useRef(false);
   const session = useRef({ vaultId, password });
@@ -69,8 +88,20 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
     await saveSyncStore(id, pwd, store);
     storeRef.current = store;
     setPeers(store.peers);
-    if (runningRef.current) await setSyncPeers(store.peers);
+    setAddressList(store.addresses ?? []);
+    if (runningRef.current) {
+      await setSyncPeers(store.peers);
+      await setManualAddresses(store.addresses ?? []);
+    }
   }, []);
+
+  const launch = useCallback(async (store: SyncStore) => {
+    await startSync(store);
+    runningRef.current = true;
+    setRunning(true);
+    await setManualAddresses(store.addresses ?? []);
+    await publish();
+  }, [publish]);
 
   const ensureRunning = useCallback(async () => {
     const { vaultId: id, password: pwd } = session.current;
@@ -79,14 +110,10 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
       const store = await createSyncStore(cb.current.deviceId());
       await saveSyncStore(id, pwd, store);
       storeRef.current = store;
+      setDeviceName(store.name);
     }
-    if (!runningRef.current) {
-      await startSync(storeRef.current);
-      runningRef.current = true;
-      setRunning(true);
-      await publish();
-    }
-  }, [publish]);
+    if (!runningRef.current) await launch(storeRef.current);
+  }, [launch]);
 
   const addPeer = useCallback(async (peer: PeerInfo) => {
     const store = storeRef.current;
@@ -102,11 +129,10 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
         if (cancelled || !store) return;
         storeRef.current = store;
         setPeers(store.peers);
+        setDeviceName(store.name);
+        setAddressList(store.addresses ?? []);
         if (store.peers.length === 0) return;
-        await startSync(store);
-        runningRef.current = true;
-        setRunning(true);
-        await publish();
+        await launch(store);
       })
       .catch(err => cb.current.notify({ type: 'error', title: 'Sincronização não iniciou', description: String(err) }));
     return () => {
@@ -118,8 +144,18 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
       setPeers([]);
       setOnline([]);
       setPairedPeer(null);
+      setReceivingUntil(null);
+      setIncoming([]);
+      setReceived([]);
+      setSends({});
     };
-  }, [vaultId, password, publish]);
+  }, [vaultId, password, launch]);
+
+  useEffect(() => {
+    if (!receivingUntil) return;
+    const timer = window.setTimeout(() => { setReceivingUntil(null); setIncoming([]); }, Math.max(0, receivingUntil - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [receivingUntil]);
 
   useEffect(() => {
     if (!running || !vault) return;
@@ -160,6 +196,15 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
       listen<string>('sync://pair-failed', ({ payload: reason }) => setLastError(`Pareamento falhou: ${reason}`)),
       listen<OnlinePeer[]>('sync://online', ({ payload: list }) => setOnline(list)),
       listen<{ peerId: string; reason: string }>('sync://error', ({ payload: e }) => setLastError(e.reason)),
+      listen<IncomingOffer>('nearby://incoming', ({ payload: offer }) => setIncoming(prev => [...prev.filter(o => o.session !== offer.session), offer])),
+      listen<NearbyReceived>('nearby://received', ({ payload: data }) => {
+        setIncoming(prev => prev.filter(o => o.session !== data.session));
+        setReceived(prev => [...prev, data]);
+      }),
+      listen<NearbySendEvent>('nearby://send', ({ payload: e }) => setSends(prev => ({
+        ...prev,
+        [e.session]: { ...e, sas: e.sas ?? prev[e.session]?.sas ?? null },
+      }))),
     ];
     return () => { unlisten.forEach(p => void p.then(fn => fn())); };
   }, [addPeer]);
@@ -201,5 +246,41 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
     await syncNow();
   }, [publish]);
 
-  return { running, peers, online, lastSync, lastError, pairedPeer, offer, cancelOffer, join, unpair, syncNow: now };
+  const setReceive = useCallback(async (enabled: boolean) => {
+    if (enabled) await ensureRunning();
+    if (!runningRef.current) return;
+    await setReceiving(enabled);
+    setReceivingUntil(enabled ? Date.now() + RECEIVE_MS : null);
+    if (!enabled) setIncoming([]);
+  }, [ensureRunning]);
+
+  const answer = useCallback(async (sessionId: string, accept: boolean) => {
+    await answerNearby(sessionId, accept);
+    if (!accept) setIncoming(prev => prev.filter(o => o.session !== sessionId));
+  }, []);
+
+  const send = useCallback(async (address: string, kind: 'files' | 'item', title: string, meta: string, bodies: string[]) => {
+    await ensureRunning();
+    const id = await sendNearby(address, kind, title, meta, bodies);
+    setSends(prev => ({ ...prev, [id]: prev[id] ?? { session: id, sas: null, done: false, error: null } }));
+    return id;
+  }, [ensureRunning]);
+
+  const dismissReceived = useCallback((sessionId: string) => {
+    setReceived(prev => prev.filter(r => r.session !== sessionId));
+  }, []);
+
+  const setAddresses = useCallback(async (list: string[]) => {
+    await ensureRunning();
+    const store = storeRef.current;
+    if (!store) return;
+    await setManualAddresses(list);
+    await persist({ ...store, addresses: list });
+  }, [ensureRunning, persist]);
+
+  return {
+    running, peers, online, lastSync, lastError, pairedPeer, offer, cancelOffer, join, unpair, syncNow: now,
+    deviceName, addresses, receivingUntil, incoming, received, sends,
+    startDiscovery: ensureRunning, setReceive, answer, send, dismissReceived, setAddresses,
+  };
 }

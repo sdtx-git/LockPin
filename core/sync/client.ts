@@ -10,8 +10,10 @@ export interface PeerInfo {
 
 export interface OnlinePeer {
   id: string;
+  name: string;
   address: string;
   pairing: boolean;
+  receiving: boolean;
 }
 
 export interface SyncStore {
@@ -20,6 +22,7 @@ export interface SyncStore {
   privateKey: string;
   publicKey: string;
   peers: PeerInfo[];
+  addresses?: string[];
 }
 
 export async function loadSyncStore(vaultId: string, password: string): Promise<SyncStore | null> {
@@ -71,4 +74,35 @@ export function parsePayload(text: string): SyncPayload | null {
   } catch {
     return null;
   }
+}
+
+export interface IncomingOffer {
+  session: string;
+  sas: string;
+  fromName: string;
+  kind: 'files' | 'item';
+  title: string;
+  count: number;
+  bytes: number;
+}
+
+export interface NearbySendEvent {
+  session: string;
+  sas: string | null;
+  done: boolean;
+  error: string | null;
+}
+
+export interface NearbyReceived {
+  session: string;
+  meta: string;
+  bodies: string[];
+}
+
+export const setManualAddresses = (addresses: string[]) => invoke('sync_set_manual', { addresses });
+export const setReceiving = (enabled: boolean) => invoke('nearby_receive', { enabled });
+export const answerNearby = (session: string, accept: boolean) => invoke('nearby_answer', { session, accept });
+
+export function sendNearby(address: string, kind: 'files' | 'item', title: string, meta: string, bodies: string[]): Promise<string> {
+  return invoke<string>('nearby_send', { address, kind, title, meta, bodies });
 }

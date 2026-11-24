@@ -30,11 +30,12 @@ interface FolderPaneProps {
   folders: VaultFolder[];
   onChange: (folders: VaultFolder[]) => void;
   narrow?: boolean;
+  onSendNearby?: (title: string, files: VaultFile[]) => void;
 }
 
 // ── FolderPane ────────────────────────────────────────────────────────────────
 
-export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narrow = false }) => {
+export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narrow = false, onSendNearby }) => {
   const [selectedId, setSelectedId]             = useState<string | null>(null);
   const [selectedFileId, setSelectedFileId]     = useState<string | null>(null);
   const [folderInfo, setFolderInfo]             = useState(false);
@@ -66,8 +67,28 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narro
     return JSON.parse(new TextDecoder().decode(decrypted)) as VaultFile[];
   }, []);
 
+  const seenCipher = useRef(new Map<string, string | null>());
+
+  useEffect(() => {
+    for (const [id, state] of unlocked) {
+      const folder = folders.find(f => f.id === id);
+      if (!folder || seenCipher.current.get(id) === folder.encryptedFiles) continue;
+      seenCipher.current.set(id, folder.encryptedFiles);
+      if (!folder.encryptedFiles) continue;
+      void decryptFiles(folder.encryptedFiles, state.password).then(files => {
+        setUnlocked(prev => {
+          if (!prev.has(id)) return prev;
+          const next = new Map(prev);
+          next.set(id, { password: state.password, files });
+          return next;
+        });
+      });
+    }
+  }, [folders, unlocked, decryptFiles]);
+
   const saveFiles = useCallback(async (folderId: string, files: VaultFile[], password: string) => {
     const encryptedFiles = await encryptFiles(files, password);
+    seenCipher.current.set(folderId, encryptedFiles);
     onChange(folders.map(f =>
       f.id === folderId ? { ...f, encryptedFiles, updatedAt: new Date().toISOString() } : f
     ));
@@ -84,6 +105,7 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narro
     const now = new Date().toISOString();
     const id = generateId();
     const encryptedFiles = await encryptFiles([], password);
+    seenCipher.current.set(id, encryptedFiles);
     const folder: VaultFolder = { id, name: name.trim(), color, encryptedFiles, createdAt: now, updatedAt: now };
     onChange([...folders, folder]);
     // Unlock immediately on create
@@ -116,6 +138,7 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narro
       const files = folder.encryptedFiles
         ? await decryptFiles(folder.encryptedFiles, password)
         : [];
+      seenCipher.current.set(folder.id, folder.encryptedFiles);
       setUnlocked(prev => { const n = new Map(prev); n.set(folder.id, { password, files }); return n; });
       setUnlockTarget(null);
       setSelectedId(folder.id);
@@ -355,6 +378,7 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narro
             file={selectedFile} folder={liveFolder}
             onDownload={() => handleDownloadFile(selectedFile)}
             onDelete={() => handleDeleteFile(liveFolder.id, selectedFile.id)}
+            onSend={onSendNearby ? () => onSendNearby(selectedFile.name, [selectedFile]) : undefined}
           />
         ) : liveFolder ? (
           <FolderDetailPane
@@ -365,6 +389,7 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narro
             onEdit={() => { setEditingFolder(liveFolder); setShowCreateDialog(true); }}
             onDelete={() => handleDeleteFolder(liveFolder.id)}
             onLock={() => handleLock(liveFolder.id)}
+            onSend={onSendNearby && (liveFolderState?.files.length ?? 0) > 0 ? () => onSendNearby(liveFolder.name, liveFolderState!.files) : undefined}
           />
         ) : (
           <FolderEmptyDetail onNew={() => setShowCreateDialog(true)} />
@@ -499,7 +524,7 @@ function FileRow({ file, selected, onClick }: { file: VaultFile; selected: boole
 
 // ── FileDetailPane ────────────────────────────────────────────────────────────
 
-function FileDetailPane({ file, folder, onDownload, onDelete }: { file: VaultFile; folder: VaultFolder; onDownload: () => void; onDelete: () => void }) {
+function FileDetailPane({ file, folder, onDownload, onDelete, onSend }: { file: VaultFile; folder: VaultFolder; onDownload: () => void; onDelete: () => void; onSend?: () => void }) {
   const isImage = file.mimeType.startsWith('image/');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -531,6 +556,7 @@ function FileDetailPane({ file, folder, onDownload, onDelete }: { file: VaultFil
 
       <div style={actionBar}>
         <Button onClick={onDownload}><DownloadIcon /> Baixar</Button>
+        {onSend && <Button variant="secondary" onClick={onSend}>Enviar</Button>}
         <div style={{ marginLeft: 'auto' }}>
           <Button variant="danger" onClick={onDelete}>Excluir arquivo</Button>
         </div>
@@ -541,9 +567,9 @@ function FileDetailPane({ file, folder, onDownload, onDelete }: { file: VaultFil
 
 // ── FolderDetailPane ──────────────────────────────────────────────────────────
 
-function FolderDetailPane({ folder, fileCount, totalSize, onUpload, onEdit, onDelete, onLock }: {
+function FolderDetailPane({ folder, fileCount, totalSize, onUpload, onEdit, onDelete, onLock, onSend }: {
   folder: VaultFolder; fileCount: number; totalSize: number;
-  onUpload: () => void; onEdit: () => void; onDelete: () => void; onLock: () => void;
+  onUpload: () => void; onEdit: () => void; onDelete: () => void; onLock: () => void; onSend?: () => void;
 }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -559,7 +585,10 @@ function FolderDetailPane({ folder, fileCount, totalSize, onUpload, onEdit, onDe
           <p style={{ fontSize: 13, color: 'var(--text-3)', marginBottom: 14 }}>
             Escolha um arquivo na lista para ver os detalhes ou baixá-lo.
           </p>
-          <Button variant="secondary" onClick={onUpload}><UploadIcon /> Adicionar arquivos</Button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button variant="secondary" onClick={onUpload}><UploadIcon /> Adicionar arquivos</Button>
+            {onSend && <Button variant="secondary" onClick={onSend}>Enviar pasta para aparelho próximo</Button>}
+          </div>
         </div>
       </div>
 

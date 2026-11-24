@@ -82,7 +82,7 @@ async function keyFrom(secret: Uint8Array): Promise<CryptoKey> {
   );
 }
 
-function sanitize(item: VaultItem): SharedItem {
+export function shareableItem(item: VaultItem): SharedItem {
   const { id: _id, attachments: _a, rev: _r, sharedWith: _s, collectionIds: _c, ownerId: _o, ...rest } = item;
   return rest;
 }
@@ -91,7 +91,7 @@ export async function createShare(item: VaultItem, now = Date.now()): Promise<Sh
   const secret = crypto.getRandomValues(new Uint8Array(CODE_BYTES));
   const key = await keyFrom(secret);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const envelope: Envelope = { v: 1, exp: now + SHARE_TTL_MS, item: sanitize(item) };
+  const envelope: Envelope = { v: 1, exp: now + SHARE_TTL_MS, item: shareableItem(item) };
   const plain = new TextEncoder().encode(JSON.stringify(envelope));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: buf(iv), additionalData: buf(AAD) }, key, buf(plain)));
   const packed = new Uint8Array(iv.length + ct.length);

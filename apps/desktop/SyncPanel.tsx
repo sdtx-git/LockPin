@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Button } from '@ui/components/atoms';
+import { invoke } from '@tauri-apps/api/core';
 import type { LanSync } from './hooks/useLanSync';
 
 type Step =
@@ -24,6 +25,10 @@ export const SyncPanel: React.FC<{ sync: LanSync; masterPassword: string }> = ({
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [address, setAddress] = useState('');
+  const [localIp, setLocalIp] = useState<string | null>(null);
+
+  useEffect(() => { invoke<string | null>('sync_local_ip').then(setLocalIp).catch(() => setLocalIp(null)); }, []);
   const [, setNow] = useState(0);
 
   useEffect(() => {
@@ -150,6 +155,31 @@ export const SyncPanel: React.FC<{ sync: LanSync; masterPassword: string }> = ({
                 <Button variant="ghost" size="sm" onClick={() => { setError(null); setStep({ kind: 'confirm', next: { unpair: peer.id } }); }}>
                   Desemparelhar
                 </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <p className="field-label">Endereços manuais</p>
+        <p style={{ fontSize: 12, color: 'var(--text-3)', margin: '0 0 8px', lineHeight: 1.5 }}>
+          Para redes que bloqueiam a descoberta automática: adicione o IP do outro aparelho.{localIp && <> O IP deste aparelho é <span className="mono">{localIp}</span>.</>}
+        </p>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input className="input mono" placeholder="192.168.0.10" value={address} aria-label="Endereço IP"
+            onChange={e => setAddress(e.target.value.trim())} style={{ flex: 1 }} />
+          <Button variant="secondary" disabled={!/^d{1,3}(.d{1,3}){3}$/.test(address)}
+            onClick={() => { void sync.setAddresses([...sync.addresses.filter(a => a !== address), address]).then(() => setAddress('')).catch(err => setError(String(err))); }}>
+            Adicionar
+          </Button>
+        </div>
+        {sync.addresses.length > 0 && (
+          <div className="card" style={{ marginTop: 8 }}>
+            {sync.addresses.map(a => (
+              <div key={a} className="card__row" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <span className="mono" style={{ flex: 1, fontSize: 13 }}>{a}</span>
+                <Button variant="ghost" size="sm" onClick={() => void sync.setAddresses(sync.addresses.filter(x => x !== a))}>Remover</Button>
               </div>
             ))}
           </div>

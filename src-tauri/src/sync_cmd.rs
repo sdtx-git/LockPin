@@ -1,4 +1,4 @@
-use crate::sync::{self, Events, Identity, OnlinePeer, PeerInfo, Service};
+use crate::sync::{self, Events, Identity, Incoming, NearbyOffer, OnlinePeer, PeerInfo, Service};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
@@ -41,6 +41,31 @@ impl Events for TauriEvents {
     fn error(&self, peer: &str, reason: &str) {
         let _ = self.0.emit("sync://error", ErrorEvent { peer_id: peer.to_string(), reason: reason.to_string() });
     }
+    fn incoming(&self, offer: &Incoming) {
+        let _ = self.0.emit("nearby://incoming", offer.clone());
+    }
+    fn received(&self, session: &str, meta: Vec<u8>, bodies: Vec<Vec<u8>>) {
+        let Ok(meta) = String::from_utf8(meta) else { return };
+        let bodies = bodies.iter().map(|b| b64(b)).collect();
+        let _ = self.0.emit("nearby://received", ReceivedEvent { session: session.to_string(), meta, bodies });
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReceivedEvent {
+    session: String,
+    meta: String,
+    bodies: Vec<String>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SendEvent {
+    session: String,
+    sas: Option<String>,
+    done: bool,
+    error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -167,4 +192,74 @@ pub async fn sync_pair_join(state: State<'_, SyncState>, code: String) -> Result
     })
     .await?;
     sync::pair_initiate(addr, &code, &me).await
+}
+
+#[tauri::command]
+pub async fn sync_set_manual(state: State<'_, SyncState>, addresses: Vec<String>) -> Result<(), String> {
+    let parsed = addresses
+        .iter()
+        .map(|a| a.trim().parse::<std::net::IpAddr>().map_err(|_| format!("endereço inválido: {a}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    with_service(&state, async |s| {
+        *s.shared.manual.write().await = parsed;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn nearby_receive(state: State<'_, SyncState>, enabled: bool) -> Result<(), String> {
+    with_service(&state, async |s| {
+        sync::set_receiving(&s.shared, enabled).await;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn nearby_answer(state: State<'_, SyncState>, session: String, accept: bool) -> Result<(), String> {
+    with_service(&state, async |s| sync::answer(&s.shared, &session, accept).await).await
+}
+
+#[tauri::command]
+pub async fn nearby_send(
+    app: AppHandle,
+    state: State<'_, SyncState>,
+    address: String,
+    kind: String,
+    title: String,
+    meta: String,
+    bodies: Vec<String>,
+) -> Result<String, String> {
+    let addr: std::net::SocketAddr = address.parse().map_err(|_| "endereço inválido".to_string())?;
+    let bodies = bodies.iter().map(|b| sync::unb64(b)).collect::<Result<Vec<_>, _>>()?;
+    let me = with_service(&state, async |s| Ok(s.shared.me.read().await.clone())).await?;
+    let offer = NearbyOffer {
+        from_name: me.name.clone(),
+        kind,
+        title: title.chars().take(256).collect(),
+        count: bodies.len() as u32,
+        bytes: bodies.iter().map(|b| b.len() as u64).sum(),
+    };
+    let session = {
+        use rand::Rng;
+        format!("{:016x}", rand::rng().random::<u64>())
+    };
+    let id = session.clone();
+    tauri::async_runtime::spawn(async move {
+        let emit = |sas: Option<String>, done: bool, error: Option<String>| {
+            let _ = app.emit("nearby://send", SendEvent { session: id.clone(), sas, done, error });
+        };
+        let result = sync::nearby_send(addr, &me, &offer, meta.as_bytes(), &bodies, |code| emit(Some(code.to_string()), false, None)).await;
+        match result {
+            Ok(()) => emit(None, true, None),
+            Err(e) => emit(None, true, Some(e)),
+        }
+    });
+    Ok(session)
+}
+
+#[tauri::command]
+pub fn sync_local_ip() -> Option<String> {
+    sync::primary_ipv4().map(|ip| ip.to_string())
 }

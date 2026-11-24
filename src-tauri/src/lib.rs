@@ -684,6 +684,11 @@ pub fn run() {
             sync_cmd::sync_pair_offer,
             sync_cmd::sync_pair_cancel,
             sync_cmd::sync_pair_join,
+            sync_cmd::sync_set_manual,
+            sync_cmd::sync_local_ip,
+            sync_cmd::nearby_receive,
+            sync_cmd::nearby_answer,
+            sync_cmd::nearby_send,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

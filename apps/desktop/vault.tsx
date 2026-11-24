@@ -18,7 +18,11 @@ import type { ImportResult } from '@core/vault/import';
 import { readQrFromFile } from './qr';
 import { formatDate, saveFile } from '@shared/utils';
 import { ShareQrDialog } from './ShareQr';
-import { openShare } from '@core/sharing/qr';
+import { openShare, shareableItem } from '@core/sharing/qr';
+import { nearbyFilesMeta } from '@core/vault/folders';
+import { NearbySendDialog } from './NearbySend';
+import type { NearbyPayload } from './NearbySend';
+import { NearbyReceiveDialog } from './NearbyReceive';
 import { generateTOTP, getTOTPRemainingSeconds, isValidSecret, sanitizeOptions, totpOptionsOf } from '@core/vault/totp';
 import type { TotpOptions } from '@core/vault/totp';
 import { createAuditLog } from '@core/audit/logger';
@@ -130,6 +134,8 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   const { theme, setTheme, palette, setPalette } = useTheme();
   const [showSettings, setShowSettings] = useState(false);
   const [showSync, setShowSync] = useState(false);
+  const [showReceive, setShowReceive] = useState(false);
+  const [sendPayload, setSendPayload] = useState<NearbyPayload | null>(null);
 
   const mobile = useNarrow();
   const collapsed = sidebarCollapsed && !mobile;
@@ -410,6 +416,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           <ToolBtn label="Importar" text={mobile ? 'Importar' : undefined} onClick={tool(() => setShowImport(true))}><ImportIcon /></ToolBtn>
           <ToolBtn label="Exportar" text={mobile ? 'Exportar' : undefined} onClick={tool(() => setShowExport(true))}><ExportIcon /></ToolBtn>
           {sync && <ToolBtn label="Sincronizar aparelhos" text={mobile ? 'Sincronizar aparelhos' : undefined} onClick={tool(() => setShowSync(true))}><SyncIcon /></ToolBtn>}
+          {sync && <ToolBtn label="Receber de aparelho próximo" text={mobile ? 'Receber de aparelho próximo' : undefined} onClick={tool(() => setShowReceive(true))}><NearbyIcon /></ToolBtn>}
           <ToolBtn label="Configurações" text={mobile ? 'Configurações' : undefined} onClick={tool(() => setShowSettings(true))}><GearIcon /></ToolBtn>
           <ToolBtn label="Bloquear vault (Ctrl+L)" text={mobile ? 'Bloquear' : undefined} onClick={tool(onLogout)}><LogoutIcon /></ToolBtn>
         </div>
@@ -433,6 +440,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           folders={vault.folders ?? []}
           onChange={newFolders => onVaultChange({ ...vault, folders: newFolders })}
           narrow={mobile}
+          onSendNearby={sync ? (title, files) => setSendPayload({ kind: 'files', title, meta: nearbyFilesMeta(files), bodies: files.map(f => f.data) }) : undefined}
         />
       ) : filter === 'trash' ? (
         /* ══ TRASH VIEW ════════════════════════════════════════════════════ */
@@ -519,6 +527,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
                 onEdit={() => openEditModal(selectedItem)}
                 onDelete={() => handleDelete(selectedItem.id)}
                 onShare={() => setShowShareModal(true)}
+                onSendNearby={sync ? () => setSendPayload({ kind: 'item', title: selectedItem.title, meta: JSON.stringify(shareableItem(selectedItem)), bodies: [] }) : undefined}
                 onCopy={copy}
                 onToggleFavorite={() => handleToggleFavorite(selectedItem.id)}
                 onVaultChange={onVaultChange}
@@ -550,6 +559,8 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
 
       {/* Share */}
       <ShareQrDialog open={showShareModal} item={selectedItem} onClose={() => setShowShareModal(false)} onCopy={copy} />
+      {sync && <NearbySendDialog payload={sendPayload} sync={sync} onClose={() => setSendPayload(null)} />}
+      {sync && <NearbyReceiveDialog open={showReceive} sync={sync} vault={vault} onVaultChange={onVaultChange} onClose={() => setShowReceive(false)} />}
 
       {/* Standalone Generator (sidebar button) */}
       {sync && (
@@ -834,12 +845,13 @@ interface ItemDetailPaneProps {
   onEdit: () => void;
   onDelete: () => void;
   onShare: () => void;
+  onSendNearby?: () => void;
   onCopy: (text: string, label: string) => void;
   onToggleFavorite: () => void;
   onVaultChange: (vault: VaultData) => void;
 }
 
-function ItemDetailPane({ item, onEdit, onDelete, onShare, onCopy, onToggleFavorite, vault, masterPassword, onVaultChange }: ItemDetailPaneProps) {
+function ItemDetailPane({ item, onEdit, onDelete, onShare, onSendNearby, onCopy, onToggleFavorite, vault, masterPassword, onVaultChange }: ItemDetailPaneProps) {
   const { tokens } = useTheme();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -974,6 +986,9 @@ function ItemDetailPane({ item, onEdit, onDelete, onShare, onCopy, onToggleFavor
         <IconBtn label="Compartilhar" onClick={onShare}>
           <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><circle cx={18} cy={5} r={3} /><circle cx={6} cy={12} r={3} /><circle cx={18} cy={19} r={3} /><line x1={8.6} y1={13.5} x2={15.4} y2={17.5} /><line x1={15.4} y1={6.5} x2={8.6} y2={10.5} /></svg>
         </IconBtn>
+        {onSendNearby && (
+          <IconBtn label="Enviar para aparelho próximo" onClick={onSendNearby}><NearbyIcon /></IconBtn>
+        )}
         <div style={{ marginLeft: 'auto' }}>
           <button type="button" className="icon-btn icon-btn--danger" onClick={onDelete} aria-label="Mover para a lixeira" title="Mover para a lixeira"><TrashIcon /></button>
         </div>
@@ -1275,6 +1290,7 @@ function TypeIcon({ type, size, color }: { type: VaultItemType; size: number; co
 
 function ImportIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>; }
 function SyncIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 01-15.4 6.4L3 16M3 12a9 9 0 0115.4-6.4L21 8M21 3v5h-5M3 21v-5h5" /></svg>; }
+function NearbyIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><circle cx={12} cy={12} r={2} /><path d="M8.5 15.5a5 5 0 010-7M15.5 8.5a5 5 0 010 7M5.6 18.4a9 9 0 010-12.8M18.4 5.6a9 9 0 010 12.8" /></svg>; }
 function ExportIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>; }
 function TrashIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><line x1={10} y1={11} x2={10} y2={17} /><line x1={14} y1={11} x2={14} y2={17} /></svg>; }
 function GridIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><rect x={3} y={3} width={7} height={7} /><rect x={14} y={3} width={7} height={7} /><rect x={3} y={14} width={7} height={7} /><rect x={14} y={14} width={7} height={7} /></svg>; }
