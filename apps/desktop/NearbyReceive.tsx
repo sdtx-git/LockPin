@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Modal, useToast } from '@ui/components/organisms';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '@ui/components/organisms';
 import { Button } from '@ui/components/atoms';
 import type { VaultData, VaultItem } from '@core/vault/types';
 import { appendFolderFiles, createFolder, filesFromNearby, readFolderFiles } from '@core/vault/folders';
@@ -104,32 +104,15 @@ function OfferCard({ offer, vault, onAccept, onDecline }: {
   );
 }
 
-export const NearbyReceiveDialog: React.FC<{
-  open: boolean;
-  sync: LanSync;
-  vault: VaultData;
-  onVaultChange: (vault: VaultData) => void;
-  onClose: () => void;
-}> = ({ open, sync, vault, onVaultChange, onClose }) => {
+export function useNearbyInbox(sync: LanSync | null | undefined, vault: VaultData, onVaultChange: (vault: VaultData) => void) {
   const { addToast } = useToast();
   const destinations = useRef(new Map<string, Destination | null>());
-  const [error, setError] = useState<string | null>(null);
-  const [, setTick] = useState(0);
-  const { setReceive, dismissReceived } = sync;
+  const received = sync?.received;
+  const dismissReceived = sync?.dismissReceived;
 
   useEffect(() => {
-    if (!open) return;
-    setError(null);
-    setReceive(true).catch(err => setError(String(err)));
-    const timer = window.setInterval(() => setTick(t => t + 1), 1000);
-    return () => {
-      window.clearInterval(timer);
-      void setReceive(false);
-    };
-  }, [open, setReceive]);
-
-  useEffect(() => {
-    for (const data of sync.received) {
+    if (!received || !dismissReceived) return;
+    for (const data of received) {
       if (!destinations.current.has(data.session)) continue;
       const dest = destinations.current.get(data.session) ?? null;
       destinations.current.delete(data.session);
@@ -160,30 +143,50 @@ export const NearbyReceiveDialog: React.FC<{
         }
       })();
     }
-  }, [sync.received, vault, onVaultChange, dismissReceived, addToast]);
+  }, [received, vault, onVaultChange, dismissReceived, addToast]);
+
+  return useCallback(async (session: string, dest: Destination | null) => {
+    if (!sync) return;
+    destinations.current.set(session, dest);
+    await sync.answer(session, true);
+  }, [sync]);
+}
+
+export const NearbyReceivePanel: React.FC<{
+  sync: LanSync;
+  vault: VaultData;
+  onAccept: (session: string, dest: Destination | null) => Promise<void>;
+}> = ({ sync, vault, onAccept }) => {
+  const [error, setError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const { setReceive } = sync;
+
+  useEffect(() => {
+    setError(null);
+    setReceive(true).catch(err => setError(String(err)));
+    const timer = window.setInterval(() => setTick(t => t + 1), 1000);
+    return () => {
+      window.clearInterval(timer);
+      void setReceive(false);
+    };
+  }, [setReceive]);
 
   return (
-    <Modal open={open} onClose={onClose} title="Receber de aparelho próximo" size="sm"
-      footer={<Button variant="ghost" onClick={onClose}>Parar de receber</Button>}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5, margin: 0 }}>
-          {sync.receivingUntil
-            ? <>Visível na rede como <strong>{sync.deviceName || 'este aparelho'}</strong> por {remaining(sync.receivingUntil)}. No outro aparelho, abra um arquivo ou pasta segura e toque em Enviar.</>
-            : 'Ligando a recepção…'}
-        </p>
-        {sync.incoming.length === 0 && sync.receivingUntil && (
-          <p style={{ fontSize: 13, color: 'var(--text-3)', margin: 0 }}>Nenhum pedido ainda.</p>
-        )}
-        {sync.incoming.map(offer => (
-          <OfferCard key={offer.session} offer={offer} vault={vault}
-            onAccept={async dest => {
-              destinations.current.set(offer.session, dest);
-              await sync.answer(offer.session, true);
-            }}
-            onDecline={() => void sync.answer(offer.session, false)} />
-        ))}
-        {error && <p className="field-error" role="alert" style={{ margin: 0 }}>{error}</p>}
-      </div>
-    </Modal>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5, margin: 0 }}>
+        {sync.receivingUntil
+          ? <>Visível na rede como <strong>{sync.deviceName || 'este aparelho'}</strong> por {remaining(sync.receivingUntil)}. No outro aparelho, abra um arquivo ou pasta segura e toque em Enviar.</>
+          : 'Ligando a recepção…'}
+      </p>
+      {sync.incoming.length === 0 && sync.receivingUntil && (
+        <p style={{ fontSize: 13, color: 'var(--text-3)', margin: 0 }}>Nenhum pedido ainda.</p>
+      )}
+      {sync.incoming.map(offer => (
+        <OfferCard key={offer.session} offer={offer} vault={vault}
+          onAccept={dest => onAccept(offer.session, dest)}
+          onDecline={() => void sync.answer(offer.session, false)} />
+      ))}
+      {error && <p className="field-error" role="alert" style={{ margin: 0 }}>{error}</p>}
+    </div>
   );
 };

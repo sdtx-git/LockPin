@@ -104,7 +104,7 @@ export const SyncPanel: React.FC<{ sync: LanSync; masterPassword: string }> = ({
           <p className="field-label" style={{ marginBottom: 8 }}>Código de pareamento</p>
           <p className="mono" style={{ fontSize: 32, letterSpacing: '0.2em', margin: 0, color: 'var(--text)' }}>{step.code}</p>
           <p style={{ fontSize: 12, color: 'var(--text-3)', margin: '10px 0 0' }}>
-            No outro aparelho, abra Sincronizar aparelhos, toque em Digitar código e informe estes números.
+            No outro aparelho, abra Aparelhos, toque em Digitar código e informe estes números.
             {' '}Vale por {Math.max(0, Math.ceil((step.expires - Date.now()) / 1000))} s.
           </p>
           <div style={{ marginTop: 12 }}>

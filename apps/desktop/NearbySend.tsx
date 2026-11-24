@@ -61,7 +61,7 @@ export const NearbySendDialog: React.FC<{
             <p className="field-label">Aparelhos recebendo nesta rede</p>
             {targets.length === 0 ? (
               <p style={{ fontSize: 13, color: 'var(--text-3)', margin: 0 }}>
-                Procurando… No outro aparelho, abra o LockPin e toque em "Receber de aparelho próximo".
+                Procurando… No outro aparelho, abra Aparelhos e toque em Receber.
               </p>
             ) : (
               <div className="card">

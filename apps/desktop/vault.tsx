@@ -22,7 +22,7 @@ import { openShare, shareableItem } from '@core/sharing/qr';
 import { nearbyFilesMeta } from '@core/vault/folders';
 import { NearbySendDialog } from './NearbySend';
 import type { NearbyPayload } from './NearbySend';
-import { NearbyReceiveDialog } from './NearbyReceive';
+import { NearbyReceivePanel, useNearbyInbox } from './NearbyReceive';
 import { generateTOTP, getTOTPRemainingSeconds, isValidSecret, sanitizeOptions, totpOptionsOf } from '@core/vault/totp';
 import type { TotpOptions } from '@core/vault/totp';
 import { createAuditLog } from '@core/audit/logger';
@@ -119,8 +119,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   const [showAddModal, setShowAddModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
-  const [showImport, setShowImport] = useState(false);
-  const [showExport, setShowExport] = useState(false);
+  const [dataTab, setDataTab] = useState<'import' | 'export' | null>(null);
   const [importCsv, setImportCsv] = useState('');
   const [importFormat, setImportFormat] = useState<ImportFormat>('generic');
   const importFileRef = useRef<HTMLInputElement>(null);
@@ -133,8 +132,8 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   const { addToast } = useToast();
   const { theme, setTheme, palette, setPalette } = useTheme();
   const [showSettings, setShowSettings] = useState(false);
-  const [showSync, setShowSync] = useState(false);
-  const [showReceive, setShowReceive] = useState(false);
+  const [devicesTab, setDevicesTab] = useState<'sync' | 'receive' | null>(null);
+  const acceptNearby = useNearbyInbox(sync, vault, onVaultChange);
   const [sendPayload, setSendPayload] = useState<NearbyPayload | null>(null);
 
   const mobile = useNarrow();
@@ -413,10 +412,8 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
 
         <div className={`sidebar__tools${mobile ? ' sidebar__tools--list' : collapsed ? ' sidebar__tools--compact' : ''}`}>
           <ToolBtn label="Gerador de senhas" text={mobile ? 'Gerador de senhas' : undefined} onClick={tool(() => setShowGenerator(true))}><WandIcon /></ToolBtn>
-          <ToolBtn label="Importar" text={mobile ? 'Importar' : undefined} onClick={tool(() => setShowImport(true))}><ImportIcon /></ToolBtn>
-          <ToolBtn label="Exportar" text={mobile ? 'Exportar' : undefined} onClick={tool(() => setShowExport(true))}><ExportIcon /></ToolBtn>
-          {sync && <ToolBtn label="Sincronizar aparelhos" text={mobile ? 'Sincronizar aparelhos' : undefined} onClick={tool(() => setShowSync(true))}><SyncIcon /></ToolBtn>}
-          {sync && <ToolBtn label="Receber de aparelho próximo" text={mobile ? 'Receber de aparelho próximo' : undefined} onClick={tool(() => setShowReceive(true))}><NearbyIcon /></ToolBtn>}
+          {sync && <ToolBtn label="Aparelhos" text={mobile ? 'Aparelhos' : undefined} onClick={tool(() => setDevicesTab('sync'))}><SyncIcon /></ToolBtn>}
+          <ToolBtn label="Importar e exportar" text={mobile ? 'Importar e exportar' : undefined} onClick={tool(() => setDataTab('import'))}><ImportIcon /></ToolBtn>
           <ToolBtn label="Configurações" text={mobile ? 'Configurações' : undefined} onClick={tool(() => setShowSettings(true))}><GearIcon /></ToolBtn>
           <ToolBtn label="Bloquear vault (Ctrl+L)" text={mobile ? 'Bloquear' : undefined} onClick={tool(onLogout)}><LogoutIcon /></ToolBtn>
         </div>
@@ -479,7 +476,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           </div>
         </div>
       ) : vault.items.length === 0 ? (
-        <EmptyVaultPane onCreate={openAddModalOf} onImport={() => setShowImport(true)} />
+        <EmptyVaultPane onCreate={openAddModalOf} onImport={() => setDataTab('import')} />
       ) : (
         <>
           {/* ══ PANE 2 — Item List ══════════════════════════════════════════ */}
@@ -560,12 +557,18 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
       {/* Share */}
       <ShareQrDialog open={showShareModal} item={selectedItem} onClose={() => setShowShareModal(false)} onCopy={copy} />
       {sync && <NearbySendDialog payload={sendPayload} sync={sync} onClose={() => setSendPayload(null)} />}
-      {sync && <NearbyReceiveDialog open={showReceive} sync={sync} vault={vault} onVaultChange={onVaultChange} onClose={() => setShowReceive(false)} />}
 
       {/* Standalone Generator (sidebar button) */}
       {sync && (
-        <Modal open={showSync} onClose={() => setShowSync(false)} title="Sincronizar aparelhos" size="md">
-          {showSync && <SyncPanel sync={sync} masterPassword={masterPassword} />}
+        <Modal open={devicesTab !== null} onClose={() => setDevicesTab(null)} title="Aparelhos" size="md">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="segmented" role="group" aria-label="Sincronizar ou receber">
+              <button type="button" aria-pressed={devicesTab === 'sync'} onClick={() => setDevicesTab('sync')}>Sincronizar</button>
+              <button type="button" aria-pressed={devicesTab === 'receive'} onClick={() => setDevicesTab('receive')}>Receber</button>
+            </div>
+            {devicesTab === 'sync' && <SyncPanel sync={sync} masterPassword={masterPassword} />}
+            {devicesTab === 'receive' && <NearbyReceivePanel sync={sync} vault={vault} onAccept={acceptNearby} />}
+          </div>
         </Modal>
       )}
 
@@ -602,8 +605,12 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
       </Modal>
 
       {/* Import */}
-      <Modal open={showImport} onClose={() => setShowImport(false)} title="Importar itens" size="md">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <Modal open={dataTab !== null} onClose={() => setDataTab(null)} title="Importar e exportar" size="md">
+        <div className="segmented" role="group" aria-label="Importar ou exportar" style={{ marginBottom: 16 }}>
+          <button type="button" aria-pressed={dataTab === 'import'} onClick={() => setDataTab('import')}>Importar</button>
+          <button type="button" aria-pressed={dataTab === 'export'} onClick={() => setDataTab('export')}>Exportar</button>
+        </div>
+        {dataTab === 'import' && <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label className="field-label" htmlFor="import-format">Origem</label>
             <select id="import-format" className="input" value={importFormat} onChange={e => setImportFormat(e.target.value as ImportFormat)}>
@@ -678,7 +685,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             if (result.items.length === 0) { addToast({ type: 'error', title: 'Nenhum item encontrado', description: result.skipped ? `${result.skipped} entrada(s) ignorada(s) por formato não suportado.` : undefined }); return; }
             onVaultChange(importItems(vault, result.items));
             setImportCsv('');
-            setShowImport(false);
+            setDataTab(null);
             addToast({
               type: 'success',
               title: `${result.items.length} item(ns) importados`,
@@ -691,12 +698,10 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           }} disabled={!importCsv.trim() || importing}>
             {importing ? 'Importando…' : 'Importar itens'}
           </Button>
-        </div>
-      </Modal>
+        </div>}
 
-      {/* Export Vault */}
-      <Modal open={showExport} onClose={() => setShowExport(false)} title="Exportar vault" size="sm">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* Export Vault */}
+        {dataTab === 'export' && <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label className="field-label" htmlFor="export-format">Formato</label>
             <select id="export-format" className="input" value={exportFormat} onChange={e => setExportFormat(e.target.value as ExportFormat)}>
@@ -735,14 +740,14 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
                 addToast({ type: 'success', title: 'Vault exportado!' });
               }
               setExportPassword('');
-              setShowExport(false);
+              setDataTab(null);
             } catch (err) {
               addToast({ type: 'error', title: 'Falha ao exportar', description: err instanceof Error ? err.message : typeof err === 'string' ? err : undefined });
             } finally { setExporting(false); }
           }} disabled={!exportPassword || exporting}>
             {exporting ? 'Exportando…' : 'Exportar vault'}
           </Button>
-        </div>
+        </div>}
       </Modal>
     </div>
   );
@@ -1291,7 +1296,6 @@ function TypeIcon({ type, size, color }: { type: VaultItemType; size: number; co
 function ImportIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>; }
 function SyncIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 01-15.4 6.4L3 16M3 12a9 9 0 0115.4-6.4L21 8M21 3v5h-5M3 21v-5h5" /></svg>; }
 function NearbyIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><circle cx={12} cy={12} r={2} /><path d="M8.5 15.5a5 5 0 010-7M15.5 8.5a5 5 0 010 7M5.6 18.4a9 9 0 010-12.8M18.4 5.6a9 9 0 010 12.8" /></svg>; }
-function ExportIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>; }
 function TrashIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><line x1={10} y1={11} x2={10} y2={17} /><line x1={14} y1={11} x2={14} y2={17} /></svg>; }
 function GridIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><rect x={3} y={3} width={7} height={7} /><rect x={14} y={3} width={7} height={7} /><rect x={3} y={14} width={7} height={7} /><rect x={14} y={14} width={7} height={7} /></svg>; }
 function StarIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>; }
