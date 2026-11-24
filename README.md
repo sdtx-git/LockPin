@@ -59,6 +59,8 @@ A maioria dos gerenciadores de senhas guarda seus dados na nuvem deles e cobra u
 | **TOTP** | Autenticador embutido — gera códigos no app (SHA-1/256/512, 6–8 dígitos, qualquer período); aceita links `otpauth://` e imagens de QR code |
 | **Importação** | Bitwarden (JSON, inclusive protegido por senha, e CSV), Chrome e CSV genérico; autenticadores do Google Authenticator (QR de transferência), Aegis (JSON sem criptografia), 2FAS (sem senha) e listas `otpauth://` |
 | **Exportação** | JSON protegido por senha no formato do Bitwarden (PBKDF2-SHA256 com 600.000 iterações, AES-256-CBC e HMAC-SHA256), que o próprio LockPin também importa; anexos não são incluídos |
+| **Sincronização** | Entre aparelhos na mesma rede, sem nuvem: pareamento por código de 6 dígitos (SPAKE2) e canal cifrado ponta a ponta (Noise); itens mais recentes vencem e exclusões são avisadas. Anexos e pastas seguras não são sincronizados |
+| **Compartilhamento** | Um item vira um QR cifrado (AES-256-GCM) mais um código de 16 caracteres passado por outro canal; vale por 10 minutos e é importado lendo o QR de uma foto ou print |
 | **Arquivos seguros** | Anexos de até 50 MB por item, guardados como blobs criptografados |
 | **Pastas** | Organização em pastas coloridas; arquivos guardados por pasta |
 | **Lixeira** | Exclusão reversível, com restauração e esvaziamento |
@@ -259,13 +261,13 @@ A segurança do LockPin se apoia em três pilares:
 - [x] Suporte a Linux
 - [x] Modo portátil (uma pasta no pendrive para Windows e Linux)
 - [ ] Android (layout mobile e build de release assinado prontos; validação em aparelho e publicação pendentes)
-- [ ] Sincronização entre desktop e celular pela rede local, com criptografia ponta a ponta, sem nuvem
+- [ ] Sincronização entre desktop e celular pela rede local, com criptografia ponta a ponta, sem nuvem (pronta entre desktops; falta o Android)
 - [ ] Builds do Windows com assinatura de código
 - [ ] Suporte a macOS
 - [ ] Desbloqueio biométrico no Linux
 - [ ] Extensão de navegador (preenchimento automático)
 - [x] Exportação / importação criptografada (formato compatível com Bitwarden)
-- [ ] Compartilhamento de senhas por QR code criptografado
+- [x] Compartilhamento de senhas por QR code criptografado
 - [ ] YubiKey como segundo fator
 
 ---

@@ -17,7 +17,8 @@ import { parseBitwardenCsv, parseChromeCsv, parseGenericCsv, parseAegisJson, par
 import type { ImportResult } from '@core/vault/import';
 import { readQrFromFile } from './qr';
 import { formatDate, saveFile } from '@shared/utils';
-import { shareItem, revokeSharing, getActiveShares } from '@core/sharing/service';
+import { ShareQrDialog } from './ShareQr';
+import { openShare } from '@core/sharing/qr';
 import { generateTOTP, getTOTPRemainingSeconds, isValidSecret, sanitizeOptions, totpOptionsOf } from '@core/vault/totp';
 import type { TotpOptions } from '@core/vault/totp';
 import { createAuditLog } from '@core/audit/logger';
@@ -44,11 +45,12 @@ const FILTER_LABEL: Partial<Record<FilterType, string>> = {
   card: 'Cartões', note: 'Notas', identity: 'Identidades', passkey: 'Passkeys',
 };
 
-type ImportFormat = 'bitwarden-json' | 'bitwarden' | 'chrome' | 'generic' | 'google' | 'aegis' | '2fas' | 'otpauth';
+type ImportFormat = 'lockpin-share' | 'bitwarden-json' | 'bitwarden' | 'chrome' | 'generic' | 'google' | 'aegis' | '2fas' | 'otpauth';
 
 type ExportFormat = 'bitwarden' | 'lockpin';
 
 const IMPORT_HINT: Record<ImportFormat, string> = {
+  'lockpin-share': 'Leia o QR mostrado em Compartilhar no outro aparelho (de uma foto ou print) ou cole o texto, e digite o código de 16 caracteres. Vale por 10 minutos.',
   'bitwarden-json': 'Bitwarden: Ferramentas > Exportar cofre > .json, de preferência "Protegido por senha". Aceita também arquivos exportados pelo LockPin nesse formato. Logins com TOTP viram também um item de Autenticador.',
   bitwarden: 'Bitwarden: Ferramentas > Exportar cofre > .csv. Logins com TOTP viram também um item de Autenticador.',
   chrome: 'Chrome: Gerenciador de senhas > Configurações > Exportar senhas.',
@@ -61,6 +63,7 @@ const IMPORT_HINT: Record<ImportFormat, string> = {
 
 async function runImport(format: ImportFormat, text: string, password: string): Promise<ImportResult> {
   switch (format) {
+    case 'lockpin-share': return { items: [await openShare(text, password)], skipped: 0 };
     case 'bitwarden-json': return importBitwardenJson(text, password);
     case 'bitwarden': return { items: parseBitwardenCsv(text), skipped: 0 };
     case 'chrome': return { items: parseChromeCsv(text), skipped: 0 };
@@ -112,8 +115,6 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   const [showAddModal, setShowAddModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showGenerator, setShowGenerator] = useState(false);
-  const [shareUserId, setShareUserId] = useState('');
-  const [sharePermission, setSharePermission] = useState<'read' | 'write' | 'admin'>('read');
   const [showImport, setShowImport] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [importCsv, setImportCsv] = useState('');
@@ -312,20 +313,6 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
     if (selectedItem?.id === itemId) setSelectedItem(null);
     addToast({ type: 'info', title: 'Movido para a lixeira' });
   }, [vault, selectedItem, onVaultChange, addToast]);
-
-  // ── Share ────────────────────────────────────────────────────────────────────
-
-  const handleShare = useCallback(() => {
-    if (!selectedItem || !shareUserId.trim()) return;
-    const updated = shareItem(selectedItem, shareUserId.trim(), sharePermission);
-    let newVault = { ...vault, items: vault.items.map(i => i.id === selectedItem.id ? updated : i) };
-    const audit = createAuditLog({ orgId: 'local', userId: 'local', action: 'item_shared', targetId: selectedItem.id, details: { sharedWith: shareUserId.trim(), permissions: sharePermission } });
-    newVault = { ...newVault, auditLogs: [...newVault.auditLogs, audit] };
-    onVaultChange(newVault);
-    setShareUserId('');
-    setShowShareModal(false);
-    addToast({ type: 'success', title: `Compartilhado com ${shareUserId.trim()}` });
-  }, [selectedItem, shareUserId, sharePermission, vault, onVaultChange, addToast]);
 
   // ── Toggle favorite ──────────────────────────────────────────────────────────
 
@@ -535,12 +522,6 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
                 onCopy={copy}
                 onToggleFavorite={() => handleToggleFavorite(selectedItem.id)}
                 onVaultChange={onVaultChange}
-                onRevokeShare={(targetUserId) => {
-                  const updated = revokeSharing(selectedItem, targetUserId);
-                  const audit = createAuditLog({ orgId: 'local', userId: 'local', action: 'share_revoked', targetId: selectedItem.id, details: { revokedUserId: targetUserId } });
-                  const newVault = { ...vault, items: vault.items.map(i => i.id === selectedItem.id ? updated : i), auditLogs: [...vault.auditLogs, audit] };
-                  onVaultChange(newVault);
-                }}
               />
             )}
           </div>}
@@ -568,54 +549,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
       />
 
       {/* Share */}
-      <Modal
-        open={showShareModal}
-        onClose={() => setShowShareModal(false)}
-        title={`Compartilhar "${selectedItem?.title}"`}
-        size="sm"
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setShowShareModal(false)}>Cancelar</Button>
-            <Button onClick={handleShare} disabled={!shareUserId.trim()}>Compartilhar</Button>
-          </>
-        }
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <ShareField label="Usuário / Email" value={shareUserId} onChange={setShareUserId} placeholder="user@email.com" autoFocus />
-          <div>
-            <span className="field-label">Permissão</span>
-            <div className="segmented">
-              {(['read', 'write', 'admin'] as const).map(p => (
-                <button key={p} type="button" aria-pressed={sharePermission === p} onClick={() => setSharePermission(p)}>
-                  {p === 'read' ? 'Leitura' : p === 'write' ? 'Escrita' : 'Admin'}
-                </button>
-              ))}
-            </div>
-          </div>
-          {selectedItem && getActiveShares(selectedItem).length > 0 && (
-            <div>
-              <span className="field-label">Compartilhado com</span>
-              <div className="card">
-                {getActiveShares(selectedItem).map(s => (
-                  <div key={s.userId} className="card__row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '7px 8px 7px 12px' }}>
-                    <span style={{ fontSize: 13, color: 'var(--text)' }}>
-                      {s.userId} <span style={{ color: 'var(--text-3)' }}>({s.permissions})</span>
-                    </span>
-                    <Button size="xs" variant="ghost" onClick={() => {
-                      if (!selectedItem) return;
-                      const updated = revokeSharing(selectedItem, s.userId);
-                      const newVault = { ...vault, items: vault.items.map(i => i.id === selectedItem.id ? updated : i) };
-                      onVaultChange(newVault);
-                    }}>
-                      Revogar
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </Modal>
+      <ShareQrDialog open={showShareModal} item={selectedItem} onClose={() => setShowShareModal(false)} onCopy={copy} />
 
       {/* Standalone Generator (sidebar button) */}
       {sync && (
@@ -663,6 +597,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             <label className="field-label" htmlFor="import-format">Origem</label>
             <select id="import-format" className="input" value={importFormat} onChange={e => setImportFormat(e.target.value as ImportFormat)}>
               <optgroup label="Senhas">
+                <option value="lockpin-share">Item compartilhado (LockPin)</option>
                 <option value="bitwarden-json">Bitwarden (JSON, inclusive protegido por senha)</option>
                 <option value="bitwarden">Bitwarden (CSV)</option>
                 <option value="chrome">Chrome (CSV)</option>
@@ -690,7 +625,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
             />
             <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
               <Button variant="secondary" size="sm" onClick={() => importFileRef.current?.click()}>Abrir arquivo</Button>
-              {(importFormat === 'google' || importFormat === 'otpauth') && (
+              {(importFormat === 'google' || importFormat === 'otpauth' || importFormat === 'lockpin-share') && (
                 <Button variant="secondary" size="sm" onClick={() => importQrRef.current?.click()}>Ler QR de imagem</Button>
               )}
               <input ref={importFileRef} type="file" hidden accept=".csv,.json,.2fas,.txt" onChange={async e => {
@@ -706,14 +641,14 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
               }} />
             </div>
           </div>
-          {importFormat === 'bitwarden-json' && (
+          {(importFormat === 'bitwarden-json' || importFormat === 'lockpin-share') && (
             <div>
-              <label className="field-label" htmlFor="import-password">Senha do arquivo</label>
+              <label className="field-label" htmlFor="import-password">{importFormat === 'lockpin-share' ? 'Código do compartilhamento' : 'Senha do arquivo'}</label>
               <input
                 id="import-password" type="password" autoComplete="off" className="input"
                 value={importPassword} onChange={e => setImportPassword(e.target.value)}
               />
-              <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 6 }}>Só para arquivos protegidos por senha.</p>
+              {importFormat === 'bitwarden-json' && <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 6 }}>Só para arquivos protegidos por senha.</p>}
             </div>
           )}
           <Button onClick={async () => {
@@ -801,21 +736,6 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
     </div>
   );
 };
-
-function ShareField({ label, value, onChange, placeholder, autoFocus }: {
-  label: string; value: string; onChange: (v: string) => void;
-  placeholder?: string; autoFocus?: boolean;
-}) {
-  return (
-    <div>
-      <label className="field-label">{label}</label>
-      <input
-        type="text" value={value} onChange={e => onChange(e.target.value)}
-        placeholder={placeholder} autoFocus={autoFocus} className="input"
-      />
-    </div>
-  );
-}
 
 async function handleAttachDrop(e: React.DragEvent, vault: VaultData, onVaultChange: (v: VaultData) => void, selectedId: string | null, addToast: (t: { type: 'success' | 'error' | 'warning' | 'info'; title: string }) => void, masterPassword: string) {
   e.preventDefault();
@@ -916,7 +836,6 @@ interface ItemDetailPaneProps {
   onShare: () => void;
   onCopy: (text: string, label: string) => void;
   onToggleFavorite: () => void;
-  onRevokeShare: (targetUserId: string) => void;
   onVaultChange: (vault: VaultData) => void;
 }
 
@@ -1043,7 +962,6 @@ function ItemDetailPane({ item, onEdit, onDelete, onShare, onCopy, onToggleFavor
 
         <p style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 20 }}>
           Criado {formatDate(item.createdAt)}
-          {getActiveShares(item).length > 0 && ` · compartilhado com ${getActiveShares(item).length}`}
         </p>
        </div>
       </div>
