@@ -11,6 +11,8 @@ import type { VaultItem, VaultItemType, VaultData } from '@core/vault/types';
 import { searchItems, addItem, updateItem, deleteItem, restoreItem, emptyTrash, addAttachment } from '@core/vault/storage';
 import { exportVault } from '@core/vault/storage';
 import { exportBitwardenJson, importBitwardenJson } from '@core/vault/bitwarden';
+import { SyncPanel } from './SyncPanel';
+import type { LanSync } from './hooks/useLanSync';
 import { parseBitwardenCsv, parseChromeCsv, parseGenericCsv, parseAegisJson, parse2fasJson, parseOtpauthList, importItems } from '@core/vault/import';
 import type { ImportResult } from '@core/vault/import';
 import { readQrFromFile } from './qr';
@@ -90,12 +92,13 @@ interface VaultScreenProps {
   onVaultChange: (vault: VaultData) => void;
   masterPassword: string;
   onLogout: () => void;
+  sync?: LanSync;
 }
 
 // ─── VaultScreen ──────────────────────────────────────────────────────────────
 
 export const VaultScreen: React.FC<VaultScreenProps> = ({
-  vault, onVaultChange, masterPassword, onLogout,
+  vault, onVaultChange, masterPassword, onLogout, sync,
 }) => {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 200);
@@ -125,6 +128,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
   const { addToast } = useToast();
   const { theme, setTheme, palette, setPalette } = useTheme();
   const [showSettings, setShowSettings] = useState(false);
+  const [showSync, setShowSync] = useState(false);
 
   const mobile = useNarrow();
   const collapsed = sidebarCollapsed && !mobile;
@@ -418,6 +422,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
           <ToolBtn label="Gerador de senhas" text={mobile ? 'Gerador de senhas' : undefined} onClick={tool(() => setShowGenerator(true))}><WandIcon /></ToolBtn>
           <ToolBtn label="Importar" text={mobile ? 'Importar' : undefined} onClick={tool(() => setShowImport(true))}><ImportIcon /></ToolBtn>
           <ToolBtn label="Exportar" text={mobile ? 'Exportar' : undefined} onClick={tool(() => setShowExport(true))}><ExportIcon /></ToolBtn>
+          {sync && <ToolBtn label="Sincronizar aparelhos" text={mobile ? 'Sincronizar aparelhos' : undefined} onClick={tool(() => setShowSync(true))}><SyncIcon /></ToolBtn>}
           <ToolBtn label="Configurações" text={mobile ? 'Configurações' : undefined} onClick={tool(() => setShowSettings(true))}><GearIcon /></ToolBtn>
           <ToolBtn label="Bloquear vault (Ctrl+L)" text={mobile ? 'Bloquear' : undefined} onClick={tool(onLogout)}><LogoutIcon /></ToolBtn>
         </div>
@@ -613,6 +618,12 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
       </Modal>
 
       {/* Standalone Generator (sidebar button) */}
+      {sync && (
+        <Modal open={showSync} onClose={() => setShowSync(false)} title="Sincronizar aparelhos" size="md">
+          {showSync && <SyncPanel sync={sync} masterPassword={masterPassword} />}
+        </Modal>
+      )}
+
       <Modal open={showSettings} onClose={() => setShowSettings(false)} title="Configurações" size="md">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div>
@@ -1345,6 +1356,7 @@ function TypeIcon({ type, size, color }: { type: VaultItemType; size: number; co
 // ─── SVG Icons ────────────────────────────────────────────────────────────────
 
 function ImportIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3" /></svg>; }
+function SyncIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 01-15.4 6.4L3 16M3 12a9 9 0 0115.4-6.4L21 8M21 3v5h-5M3 21v-5h5" /></svg>; }
 function ExportIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" /></svg>; }
 function TrashIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2" /><line x1={10} y1={11} x2={10} y2={17} /><line x1={14} y1={11} x2={14} y2={17} /></svg>; }
 function GridIcon() { return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}><rect x={3} y={3} width={7} height={7} /><rect x={14} y={3} width={7} height={7} /><rect x={3} y={14} width={7} height={7} /><rect x={14} y={14} width={7} height={7} /></svg>; }

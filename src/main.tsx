@@ -12,6 +12,7 @@ import { VaultScreen } from '@apps/desktop/vault';
 import { saveVault, vaultExists } from '@core/vault/storage';
 import type { VaultData } from '@core/vault/types';
 import { useAutoLock } from '@apps/desktop/hooks/useAutoLock';
+import { useLanSync } from '@apps/desktop/hooks/useLanSync';
 import { wipeBuffer } from '@core/crypto/encryption';
 import { AUTO_LOCK_TIMEOUT } from '@shared/constants';
 import { HybridClock } from '@core/sync/hlc';
@@ -131,6 +132,13 @@ function App() {
     setVaultId(null);
   }, []);
 
+  const getVault = useCallback(() => vaultRef.current, []);
+  const getClock = useCallback(() => clockRef.current, []);
+  const sync = useLanSync({
+    vault, vaultId, password: masterPassword, deviceId, getVault, getClock,
+    onRemote: handleVaultChange, notify: addToast,
+  });
+
   if (!masterPassword || !vault) {
     return (
       <LoginScreen
@@ -146,6 +154,7 @@ function App() {
       onVaultChange={handleVaultChange}
       masterPassword={masterPassword}
       onLogout={handleLogout}
+      sync={sync}
     />
   );
 }

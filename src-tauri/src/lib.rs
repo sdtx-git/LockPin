@@ -6,6 +6,8 @@ use tauri::Manager;
 
 #[cfg(target_os = "android")]
 mod android;
+mod sync;
+mod sync_cmd;
 
 struct RateLimiter {
     reads: Mutex<Vec<Instant>>,
@@ -118,6 +120,24 @@ fn write_private(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
 
 fn vault_file_path(vault_id: &str) -> PathBuf {
     app_base().join(format!("vault-{}.enc", vault_id))
+}
+
+fn sync_file_path(vault_id: &str) -> PathBuf {
+    app_base().join(format!("sync-{}.enc", vault_id))
+}
+
+#[tauri::command]
+fn sync_store_read(vault_id: String) -> Result<Option<String>, String> {
+    let path = sync_file_path(safe_id(&vault_id)?);
+    if !path.exists() {
+        return Ok(None);
+    }
+    std::fs::read_to_string(path).map(Some).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sync_store_write(vault_id: String, data: String) -> Result<(), String> {
+    write_private(&sync_file_path(safe_id(&vault_id)?), data.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn vaults_auth_path() -> PathBuf {
@@ -286,6 +306,7 @@ fn delete_vault(vault_id: String) -> Result<(), String> {
     let decoy_id = format!("decoy-{}", vault_id);
     for id in [vault_id, decoy_id.as_str()] {
         secure_delete(&vault_file_path(id))?;
+        secure_delete(&sync_file_path(id))?;
         for backup in backup_files_of(id) {
             secure_delete(&backup)?;
         }
@@ -614,6 +635,7 @@ pub fn run() {
     let builder = builder.plugin(android::init());
     builder
         .manage(RateLimiter { reads: Mutex::new(vec![]), writes: Mutex::new(vec![]) })
+        .manage(sync_cmd::SyncState::default())
         .setup(|_app| {
             #[cfg(mobile)]
             {
@@ -650,6 +672,18 @@ pub fn run() {
             attachment_delete_all,
             attachments_wipe_if_no_vaults,
             save_download,
+            sync_store_read,
+            sync_store_write,
+            sync_cmd::sync_keygen,
+            sync_cmd::sync_device_name,
+            sync_cmd::sync_start,
+            sync_cmd::sync_stop,
+            sync_cmd::sync_set_payload,
+            sync_cmd::sync_set_peers,
+            sync_cmd::sync_now,
+            sync_cmd::sync_pair_offer,
+            sync_cmd::sync_pair_cancel,
+            sync_cmd::sync_pair_join,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
