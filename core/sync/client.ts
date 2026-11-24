@@ -37,10 +37,12 @@ export async function saveSyncStore(vaultId: string, password: string, store: Sy
   await invoke('sync_store_write', { vaultId, data: serializeVault(await encryptVault(data, password)) });
 }
 
+export const deviceName = () => invoke<string>('sync_device_name');
+
 export async function createSyncStore(deviceId: string): Promise<SyncStore> {
   const [keys, name] = await Promise.all([
     invoke<{ privateKey: string; publicKey: string }>('sync_keygen'),
-    invoke<string>('sync_device_name'),
+    deviceName(),
   ]);
   return { id: deviceId, name, ...keys, peers: [] };
 }

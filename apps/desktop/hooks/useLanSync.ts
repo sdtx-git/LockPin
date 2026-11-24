@@ -4,7 +4,7 @@ import type { VaultData } from '@core/vault/types';
 import type { HybridClock } from '@core/sync/hlc';
 import { mergeVault, toPayload } from '@core/sync/merge';
 import {
-  answerNearby, cancelPairing, createSyncStore, joinPairing, loadSyncStore, offerPairing, parsePayload,
+  answerNearby, cancelPairing, createSyncStore, deviceName as currentDeviceName, joinPairing, loadSyncStore, offerPairing, parsePayload,
   publishPayload, saveSyncStore, sendNearby, setManualAddresses, setReceiving, setSyncPeers, startSync, stopSync, syncNow,
 } from '@core/sync/client';
 import type { IncomingOffer, NearbyReceived, NearbySendEvent, OnlinePeer, PeerInfo, SyncStore } from '@core/sync/client';
@@ -125,8 +125,12 @@ export function useLanSync({ vault, vaultId, password, deviceId, getVault, getCl
     if (!vaultId || !password) return;
     let cancelled = false;
     loadSyncStore(vaultId, password)
-      .then(async store => {
-        if (cancelled || !store) return;
+      .then(async saved => {
+        if (cancelled || !saved) return;
+        const name = await currentDeviceName();
+        const store = name && name !== saved.name ? { ...saved, name } : saved;
+        if (store !== saved) await saveSyncStore(vaultId, password, store);
+        if (cancelled) return;
         storeRef.current = store;
         setPeers(store.peers);
         setDeviceName(store.name);
