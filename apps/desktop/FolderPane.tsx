@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useToast, Modal, useConfirm } from '@ui/components/organisms';
 import { Button } from '@ui/components/atoms';
 import { generateId, saveFile } from '@shared/utils';
@@ -29,13 +29,15 @@ interface UnlockedState {
 interface FolderPaneProps {
   folders: VaultFolder[];
   onChange: (folders: VaultFolder[]) => void;
+  narrow?: boolean;
 }
 
 // ── FolderPane ────────────────────────────────────────────────────────────────
 
-export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => {
+export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange, narrow = false }) => {
   const [selectedId, setSelectedId]             = useState<string | null>(null);
   const [selectedFileId, setSelectedFileId]     = useState<string | null>(null);
+  const [folderInfo, setFolderInfo]             = useState(false);
   const [unlocked, setUnlocked]                 = useState<Map<string, UnlockedState>>(new Map());
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [editingFolder, setEditingFolder]       = useState<VaultFolder | null>(null);
@@ -139,10 +141,20 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
     const state = unlocked.get(folderId);
     if (!state) return;
 
+    const files = Array.from(fileList);
     const newFiles: VaultFile[] = [];
     let processed = 0;
 
-    Array.from(fileList).forEach(file => {
+    const finishOne = async () => {
+      processed++;
+      if (processed === files.length && newFiles.length > 0) {
+        const allFiles = [...state.files, ...newFiles];
+        await saveFiles(folderId, allFiles, state.password);
+        addToast({ type: 'success', title: `${newFiles.length} arquivo(s) adicionado(s)` });
+      }
+    };
+
+    files.forEach(file => {
       if (file.size > MAX_FILE_BYTES) {
         addToast({ type: 'error', title: `"${file.name}" excede 50 MB` });
         processed++;
@@ -152,14 +164,9 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
       reader.onload = async () => {
         const base64 = (reader.result as string).split(',')[1] ?? '';
         newFiles.push({ id: generateId(), name: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, data: base64, createdAt: new Date().toISOString() });
-        processed++;
-        if (processed === fileList.length && newFiles.length > 0) {
-          const allFiles = [...state.files, ...newFiles];
-          await saveFiles(folderId, allFiles, state.password);
-          addToast({ type: 'success', title: `${newFiles.length} arquivo(s) adicionado(s)` });
-        }
+        await finishOne();
       };
-      reader.onerror = () => { processed++; addToast({ type: 'error', title: `Erro ao ler "${file.name}"` }); };
+      reader.onerror = () => { addToast({ type: 'error', title: `Erro ao ler "${file.name}"` }); void finishOne(); };
       reader.readAsDataURL(file);
     });
   }, [unlocked, saveFiles, addToast]);
@@ -195,18 +202,65 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
   // ── Selected file ─────────────────────────────────────────────────────────────
 
   const selectedFile = liveFolderState?.files.find(f => f.id === selectedFileId) ?? null;
+  const detailOpen = narrow && !!liveFolder && (!!selectedFile || folderInfo);
+  const depth = liveFolder ? (detailOpen ? 2 : 1) : 0;
+  const navCount = useRef(0);
+  const prevDepth = useRef(0);
+  const detailRef = useRef(false);
+  detailRef.current = detailOpen;
+
+  useEffect(() => {
+    if (narrow && depth < prevDepth.current && navCount.current > depth) {
+      const extra = navCount.current - depth;
+      navCount.current = depth;
+      prevDepth.current = depth;
+      window.history.go(-extra);
+      return;
+    }
+    if (narrow) {
+      for (let d = prevDepth.current + 1; d <= depth; d++) {
+        window.history.pushState({ lockpin: 'folder', depth: d }, '');
+        navCount.current += 1;
+      }
+    }
+    prevDepth.current = depth;
+  }, [depth, narrow]);
+
+  useEffect(() => {
+    if (!narrow) return;
+    const onPop = (e: PopStateEvent) => {
+      if (navCount.current === 0) return;
+      const target = e.state?.lockpin === 'folder' ? Number(e.state.depth) : 0;
+      const current = prevDepth.current;
+      if (target >= current) return;
+      navCount.current = target;
+      prevDepth.current = target;
+      if (target <= 1) { setSelectedFileId(null); setFolderInfo(false); }
+      if (target === 0) setSelectedId(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [narrow]);
+
+  const stepBack = () => {
+    if (navCount.current > 0) { window.history.back(); return; }
+    if (detailOpen) { setSelectedFileId(null); setFolderInfo(false); }
+    else { setSelectedId(null); setSelectedFileId(null); }
+  };
 
   // ── Render ────────────────────────────────────────────────────────────────────
 
   return (
     <>
       {/* ── Pane 2 ── */}
-      <div style={{ width: 304, flexShrink: 0, background: 'var(--surface)', borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div style={narrow
+        ? { flex: 1, minWidth: 0, background: 'var(--surface)', display: detailOpen ? 'none' : 'flex', flexDirection: 'column', overflow: 'hidden' }
+        : { width: 304, flexShrink: 0, background: 'var(--surface)', borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         {!liveFolder ? (
           <>
             <div style={paneHeader}>
               <div>
-                <h2 style={paneTitle}>Pastas seguras</h2>
+                {!narrow && <h2 style={paneTitle}>Pastas seguras</h2>}
                 <p style={paneSub}>{folders.length} {folders.length === 1 ? 'pasta' : 'pastas'}</p>
               </div>
               <Button variant="secondary" size="sm" onClick={() => { setEditingFolder(null); setShowCreateDialog(true); }}>Nova pasta</Button>
@@ -236,7 +290,7 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
           <>
             <div style={{ padding: '10px 12px 0' }}>
               <button type="button" className="link-btn" style={{ display: 'flex', alignItems: 'center', gap: 4 }}
-                onClick={() => { setSelectedId(null); setSelectedFileId(null); }}>
+                onClick={() => { if (narrow) stepBack(); else { setSelectedId(null); setSelectedFileId(null); } }}>
                 <ChevronLeftIcon /> Todas as pastas
               </button>
             </div>
@@ -248,7 +302,10 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
                 </h2>
                 <p style={paneSub}>{liveFolderState?.files.length ?? 0} {(liveFolderState?.files.length ?? 0) === 1 ? 'arquivo' : 'arquivos'}</p>
               </div>
-              <Button variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>Adicionar</Button>
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                {narrow && <Button variant="ghost" size="sm" onClick={() => { setSelectedFileId(null); setFolderInfo(true); }}>Opções</Button>}
+                <Button variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>Adicionar</Button>
+              </div>
             </div>
 
             <input ref={fileInputRef} type="file" multiple style={{ display: 'none' }}
@@ -272,7 +329,10 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
                   <FileRow
                     key={file.id} file={file}
                     selected={selectedFileId === file.id}
-                    onClick={() => setSelectedFileId(selectedFileId === file.id ? null : file.id)}
+                    onClick={() => {
+                      if (narrow) { setFolderInfo(false); setSelectedFileId(file.id); }
+                      else setSelectedFileId(selectedFileId === file.id ? null : file.id);
+                    }}
                   />
                 ))
               )}
@@ -282,7 +342,14 @@ export const FolderPane: React.FC<FolderPaneProps> = ({ folders, onChange }) => 
       </div>
 
       {/* ── Pane 3 ── */}
-      <div style={{ flex: 1, background: 'var(--canvas)', display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+      <div style={{ flex: 1, background: 'var(--canvas)', display: narrow && !detailOpen ? 'none' : 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
+        {narrow && detailOpen && liveFolder && (
+          <div style={{ padding: '10px 12px 0' }}>
+            <button type="button" className="link-btn" style={{ display: 'flex', alignItems: 'center', gap: 4 }} onClick={stepBack}>
+              <ChevronLeftIcon /> {liveFolder.name}
+            </button>
+          </div>
+        )}
         {liveFolder && selectedFile ? (
           <FileDetailPane
             file={selectedFile} folder={liveFolder}

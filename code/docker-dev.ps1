@@ -1,6 +1,6 @@
 param(
   [Parameter(Position = 0)]
-  [ValidateSet('build', 'up', 'sync', 'test', 'run', 'shell', 'down', 'android-init', 'apk', 'portable')]
+  [ValidateSet('build', 'up', 'sync', 'test', 'run', 'shell', 'down', 'android-init', 'apk', 'release', 'portable')]
   [string]$Command = 'test'
 )
 
@@ -10,6 +10,7 @@ $Container = 'lockpin-dev'
 $Root = Split-Path -Parent $PSScriptRoot
 $Tar = Join-Path $env:TEMP 'lockpin-src.tar'
 $WslgHost = '/run/desktop/mnt/host/wslg'
+$Keys = Join-Path (Split-Path -Parent $Root) '_chaves\lockpin'
 
 function Invoke-Docker {
   & docker @args
@@ -114,6 +115,26 @@ switch ($Command) {
     if (Test-Path $out) { Remove-Item -Recurse -Force $out }
     Invoke-Docker cp "${Container}:/app/src-tauri/gen/android/app/build/outputs/apk" $out
     Get-ChildItem $out -Recurse -Filter *.apk | ForEach-Object { Write-Host "APK: $($_.FullName)" -ForegroundColor Green }
+  }
+  'release' {
+    $props = Join-Path $Keys 'keystore.properties'
+    $jks = Join-Path $Keys 'lockpin-release.jks'
+    if (-not (Test-Path $props) -or -not (Test-Path $jks)) { throw "Keystore não encontrado em $Keys" }
+    Sync-Source
+    try {
+      Invoke-Docker exec $Container mkdir -p /keys
+      Invoke-Docker cp $jks "${Container}:/keys/lockpin-release.jks"
+      Invoke-Docker cp $props "${Container}:/app/src-tauri/gen/android/keystore.properties"
+      Invoke-Docker exec $Container npx tauri android build --apk --aab --target aarch64 armv7 x86_64
+    } finally {
+      & docker exec $Container rm -rf /keys /app/src-tauri/gen/android/keystore.properties
+    }
+    $out = Join-Path $Root 'build-android/release'
+    if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+    New-Item -ItemType Directory -Force $out | Out-Null
+    Invoke-Docker exec $Container sh -c 'rm -rf /tmp/out && mkdir /tmp/out && find src-tauri/gen/android/app/build/outputs -name *-release*.apk -o -name *-release*.aab | xargs -I{} cp {} /tmp/out/'
+    Invoke-Docker cp "${Container}:/tmp/out/." $out
+    Get-ChildItem $out | ForEach-Object { Write-Host "$($_.Name): $($_.FullName)" -ForegroundColor Green }
   }
   'portable' {
     $ctr = Start-Portable

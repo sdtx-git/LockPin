@@ -24,11 +24,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
   const [attempts, setAttempts]       = useState(0);
   const [lockoutUntil, setLockout]    = useState<number | null>(null);
   const [helloAvailable, setHelloAvailable] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState(false);
   const helloLinked = !!localStorage.getItem('lockpin-hello-vaultid');
   const { addToast } = useToast();
 
   React.useEffect(() => {
     invoke<boolean>('windows_hello_available').then(setHelloAvailable).catch(() => {});
+    invoke<boolean>('biometric_available').then(setBiometricAvailable).catch(() => {});
   }, []);
 
   const isLockedOut = lockoutUntil !== null && Date.now() < lockoutUntil;
@@ -70,7 +72,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
         await saveVault(emptyVault, password, vaultId);
         const { vault: vaultWithKey, words } = await setRecoveryKey(emptyVault, password, 'Vault recovery key');
         await saveVault(vaultWithKey, password, vaultId);
-        const dpapiBlob = await invoke<string>('dpapi_protect', { data: [...new TextEncoder().encode(password)] }).catch(() => '');
+        let dpapiBlob = await invoke<string>('dpapi_protect', { data: [...new TextEncoder().encode(password)] }).catch(() => '');
+        if (!dpapiBlob && biometricAvailable) {
+          dpapiBlob = await invoke<string>('biometric_protect', { secret: password }).catch(() => '');
+        }
         if (dpapiBlob) localStorage.setItem('lockpin-hello-vaultid', vaultId);
         await saveAuthInfo(vaultId, password, duressPassword || undefined, killPassword || undefined, dpapiBlob || undefined, vaultWithKey.recoveryKey?.encryptedMasterKey);
         addToast({ type: 'success', title: 'Vault criado!', description: 'Suas credenciais estão protegidas localmente.' });
@@ -126,6 +131,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
       addToast({ type: 'error', title: 'Erro inesperado', description: 'Tente novamente.' });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleBiometric = async () => {
+    try {
+      const vaultId = localStorage.getItem('lockpin-hello-vaultid');
+      const blob = vaultId ? await getDpapiMasterKey(vaultId) : null;
+      if (!vaultId || !blob) { addToast({ type: 'error', title: 'Nenhum vault vinculado à biometria' }); return; }
+      const masterPwd = await invoke<string>('biometric_unprotect', { blob });
+      const vault = await loadVault(masterPwd, vaultId);
+      if (!vault) { addToast({ type: 'error', title: 'Vault não encontrado' }); return; }
+      onLoginSuccess(masterPwd, vault, vaultId);
+    } catch (err) {
+      addToast({ type: 'error', title: 'Biometria não desbloqueou o vault', description: typeof err === 'string' ? err : undefined });
     }
   };
 
@@ -270,6 +289,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
             {!isRegister && helloAvailable && helloLinked && (
               <Button variant="secondary" size="lg" fullWidth onClick={handleWindowsHello}>
                 Entrar com Windows Hello
+              </Button>
+            )}
+            {!isRegister && biometricAvailable && helloLinked && (
+              <Button variant="secondary" size="lg" fullWidth onClick={handleBiometric}>
+                Entrar com biometria
               </Button>
             )}
           </div>

@@ -155,7 +155,7 @@ No build tools required:
 
 The Windows binaries are not code-signed yet. On Windows 11 with **Smart App Control** turned on, they can be blocked; SmartScreen may also ask for confirmation on first run.
 
-Android is in progress (debug APK builds through Docker); iOS is planned.
+Android is in progress: signed release APK and AAB build through Docker, with export through the system file picker and biometric unlock (an Android Keystore key released by fingerprint), pending on-device validation. iOS is planned.
 
 ### Data location
 
@@ -226,10 +226,13 @@ powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 shell   # bash insi
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 down    # remove the container (volumes are kept)
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 android-init  # regenerate src-tauri/gen/android
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 apk     # debug APK (arm64) into build-android/
+powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 release # signed release APK and AAB (arm64, armv7, x86_64) into build-android/release/
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 portable  # LockPin.exe + LockPin.AppImage into build-portable/LockPin/
 ```
 
 Source code is copied into the container (no bind mount), so run `sync` after editing. Test vault data lives in the `lockpin-data` volume, isolated from the host.
+
+`release` reads the keystore from `..\_chaves\lockpin\` (outside the repository): `lockpin-release.jks` and `keystore.properties` with `storeFile=/keys/lockpin-release.jks`, `storePassword`, `keyAlias` and `keyPassword`. Both files only enter the container during the build and are deleted at the end.
 
 ---
 
@@ -255,7 +258,7 @@ LockPin's security rests on three pillars:
 
 - [x] Linux support
 - [x] Portable mode (one USB folder for Windows and Linux)
-- [ ] Android (mobile layout done; release build pending)
+- [ ] Android (mobile layout and signed release build done; on-device validation and publishing pending)
 - [ ] Sync between desktop and phone over the local network, end-to-end encrypted, no cloud
 - [ ] Code-signed Windows builds
 - [ ] macOS support

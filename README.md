@@ -155,7 +155,7 @@ Nenhuma ferramenta de build é necessária:
 
 Os binários do Windows ainda não têm assinatura de código. No Windows 11 com o **Controle Inteligente de Aplicativos** ativado, eles podem ser bloqueados; o SmartScreen também pode pedir confirmação na primeira execução.
 
-O Android está em andamento (APK de debug gerado via Docker); o iOS está planejado.
+O Android está em andamento: APK e AAB de release assinados gerados via Docker, com exportação pelo seletor de arquivos do sistema e desbloqueio por biometria (chave do Android Keystore liberada pela digital), aguardando validação em aparelho. O iOS está planejado.
 
 ### Local dos dados
 
@@ -226,10 +226,13 @@ powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 shell   # bash dent
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 down    # remove o container (os volumes são mantidos)
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 android-init  # regenera src-tauri/gen/android
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 apk     # APK de debug (arm64) em build-android/
+powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 release # APK e AAB de release assinados (arm64, armv7, x86_64) em build-android/release/
 powershell -ExecutionPolicy Bypass -File code\docker-dev.ps1 portable  # LockPin.exe + LockPin.AppImage em build-portable/LockPin/
 ```
 
 O código é copiado para o container (sem bind mount), então rode `sync` depois de editar. Os dados do cofre de teste ficam no volume `lockpin-data`, isolados da máquina.
+
+O `release` lê o keystore de `..\_chaves\lockpin\` (fora do repositório): `lockpin-release.jks` e `keystore.properties` com `storeFile=/keys/lockpin-release.jks`, `storePassword`, `keyAlias` e `keyPassword`. Os dois arquivos só entram no container durante o build e são apagados no fim.
 
 ---
 
@@ -255,7 +258,7 @@ A segurança do LockPin se apoia em três pilares:
 
 - [x] Suporte a Linux
 - [x] Modo portátil (uma pasta no pendrive para Windows e Linux)
-- [ ] Android (layout mobile pronto; build de release pendente)
+- [ ] Android (layout mobile e build de release assinado prontos; validação em aparelho e publicação pendentes)
 - [ ] Sincronização entre desktop e celular pela rede local, com criptografia ponta a ponta, sem nuvem
 - [ ] Builds do Windows com assinatura de código
 - [ ] Suporte a macOS

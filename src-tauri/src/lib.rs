@@ -4,6 +4,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
+#[cfg(target_os = "android")]
+mod android;
+
 struct RateLimiter {
     reads: Mutex<Vec<Instant>>,
     writes: Mutex<Vec<Instant>>,
@@ -413,13 +416,58 @@ fn delete_auth(vault_id: String) -> Result<(), String> {
 
 // Fora do Windows o webview não trata downloads; grava direto em Downloads.
 // Retorna false quando o download deve seguir pelo próprio webview.
-#[cfg_attr(target_os = "windows", allow(dead_code))]
+#[cfg_attr(any(target_os = "windows", target_os = "android"), allow(dead_code))]
 fn downloads_dir(download: Result<PathBuf, String>, home: Result<PathBuf, String>) -> Result<PathBuf, String> {
     download
         .or_else(|_| home.map(|h| h.join("Downloads")))
         .map_err(|_| "Pasta de downloads e pasta pessoal não encontradas".to_string())
 }
 
+#[cfg(target_os = "android")]
+#[tauri::command]
+async fn save_download(app: tauri::AppHandle, filename: String, data: Vec<u8>) -> Result<bool, String> {
+    let name = std::path::Path::new(&filename)
+        .file_name()
+        .ok_or("invalid filename")?
+        .to_string_lossy()
+        .to_string();
+    android::save_file(&app, name, data).await
+}
+
+#[tauri::command]
+async fn biometric_available(app: tauri::AppHandle) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    return android::biometric_available(&app).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+async fn biometric_protect(app: tauri::AppHandle, secret: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    return android::biometric_protect(&app, secret).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, secret);
+        Err("Biometria indisponível nesta plataforma".to_string())
+    }
+}
+
+#[tauri::command]
+async fn biometric_unprotect(app: tauri::AppHandle, blob: String) -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    return android::biometric_unprotect(&app, blob).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, blob);
+        Err("Biometria indisponível nesta plataforma".to_string())
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 #[tauri::command]
 fn save_download(app: tauri::AppHandle, filename: String, data: Vec<u8>) -> Result<bool, String> {
     #[cfg(target_os = "windows")]
@@ -561,8 +609,10 @@ pub fn run() {
     anti_debug();
     prevent_crash_dumps();
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_clipboard_manager::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_clipboard_manager::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+    builder
         .manage(RateLimiter { reads: Mutex::new(vec![]), writes: Mutex::new(vec![]) })
         .setup(|_app| {
             #[cfg(mobile)]
@@ -591,6 +641,9 @@ pub fn run() {
             windows_hello_auth,
             dpapi_protect,
             dpapi_unprotect,
+            biometric_available,
+            biometric_protect,
+            biometric_unprotect,
             attachment_write,
             attachment_read,
             attachment_delete,

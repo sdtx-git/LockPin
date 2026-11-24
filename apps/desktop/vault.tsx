@@ -440,6 +440,7 @@ export const VaultScreen: React.FC<VaultScreenProps> = ({
         <FolderPane
           folders={vault.folders ?? []}
           onChange={newFolders => onVaultChange({ ...vault, folders: newFolders })}
+          narrow={mobile}
         />
       ) : filter === 'trash' ? (
         /* ══ TRASH VIEW ════════════════════════════════════════════════════ */
