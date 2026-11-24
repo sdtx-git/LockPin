@@ -14,6 +14,18 @@ import type { VaultData } from '@core/vault/types';
 import { useAutoLock } from '@apps/desktop/hooks/useAutoLock';
 import { wipeBuffer } from '@core/crypto/encryption';
 import { AUTO_LOCK_TIMEOUT } from '@shared/constants';
+import { HybridClock } from '@core/sync/hlc';
+import { latestRev, stampRevisions } from '@core/sync/merge';
+
+function deviceId(): string {
+  const key = 'lockpin-device-id';
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
 
 function App() {
   const [masterPassword, setMasterPassword] = useState<string | null>(null);
@@ -22,6 +34,8 @@ function App() {
   const [hasVault,       setHasVault]       = useState(false);
   const passwordRef = useRef<string | null>(null);
   const extendRef = useRef(false);
+  const vaultRef = useRef<VaultData | null>(null);
+  const clockRef = useRef<HybridClock | null>(null);
   const { addToast } = useToast();
 
   useEffect(() => {
@@ -34,6 +48,8 @@ function App() {
       wipeBuffer(buf);
     }
     passwordRef.current = null;
+    vaultRef.current = null;
+    clockRef.current = null;
     setMasterPassword(null);
     setVault(null);
     setVaultId(null);
@@ -56,14 +72,6 @@ function App() {
     },
   });
 
-  const handleLoginSuccess = useCallback((password: string, vaultData: VaultData, id: string) => {
-    passwordRef.current = password;
-    setMasterPassword(password);
-    setVault(vaultData);
-    setVaultId(id);
-    setHasVault(true);
-  }, []);
-
   // Grava em fila: um save por vez e só o estado mais recente (evita gravação fora de ordem)
   const pendingRef = useRef<VaultData | null>(null);
   const savingRef = useRef(false);
@@ -84,10 +92,28 @@ function App() {
     }
   }, [addToast]);
 
+  const handleLoginSuccess = useCallback((password: string, vaultData: VaultData, id: string) => {
+    const clock = new HybridClock(deviceId(), latestRev(vaultData));
+    const stamped = stampRevisions(null, vaultData, clock);
+    clockRef.current = clock;
+    vaultRef.current = stamped;
+    passwordRef.current = password;
+    setMasterPassword(password);
+    setVault(stamped);
+    setVaultId(id);
+    setHasVault(true);
+    if (stamped !== vaultData) {
+      pendingRef.current = stamped;
+      flushSaves(password, id);
+    }
+  }, [flushSaves]);
+
   const handleVaultChange = useCallback((newVault: VaultData) => {
-    setVault(newVault);
+    const stamped = clockRef.current ? stampRevisions(vaultRef.current, newVault, clockRef.current) : newVault;
+    vaultRef.current = stamped;
+    setVault(stamped);
     if (masterPassword && vaultId) {
-      pendingRef.current = newVault;
+      pendingRef.current = stamped;
       flushSaves(masterPassword, vaultId);
     }
   }, [masterPassword, vaultId, flushSaves]);
@@ -98,6 +124,8 @@ function App() {
       wipeBuffer(buf);
     }
     passwordRef.current = null;
+    vaultRef.current = null;
+    clockRef.current = null;
     setMasterPassword(null);
     setVault(null);
     setVaultId(null);

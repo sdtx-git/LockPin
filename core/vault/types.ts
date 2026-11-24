@@ -1,3 +1,6 @@
+import type { Rev } from '@core/sync/hlc';
+import type { Tombstone } from '@core/sync/merge';
+
 export type VaultItemType = 'password' | 'passkey' | 'totp' | 'card' | 'note' | 'identity';
 
 export type Permission = 'read' | 'write' | 'admin';
@@ -79,6 +82,7 @@ export interface VaultItem {
   ownerId: string;
   collectionIds: string[];
   sharedWith: SharingPolicy[];
+  rev?: Rev;
 }
 
 export interface SharingPolicy {
@@ -182,5 +186,6 @@ export interface VaultData {
   folders: VaultFolder[];
   recoveryKey?: RecoveryKey;
   authInfo?: AuthInfo;
+  tombstones?: Tombstone[];
   version: number;
 }
