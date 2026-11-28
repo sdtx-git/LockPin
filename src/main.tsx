@@ -32,7 +32,7 @@ function App() {
   const [masterPassword, setMasterPassword] = useState<string | null>(null);
   const [vault,          setVault]          = useState<VaultData | null>(null);
   const [vaultId,        setVaultId]        = useState<string | null>(null);
-  const [hasVault,       setHasVault]       = useState(false);
+  const [hasVault,       setHasVault]       = useState<boolean | null>(null);
   const passwordRef = useRef<string | null>(null);
   const extendRef = useRef(false);
   const vaultRef = useRef<VaultData | null>(null);
@@ -40,7 +40,7 @@ function App() {
   const { addToast } = useToast();
 
   useEffect(() => {
-    vaultExists().then(setHasVault);
+    vaultExists().then(setHasVault, () => setHasVault(false));
   }, []);
 
   const handleLock = useCallback(() => {
@@ -140,6 +140,7 @@ function App() {
   });
 
   if (!masterPassword || !vault) {
+    if (hasVault === null) return null;
     return (
       <LoginScreen
         onLoginSuccess={handleLoginSuccess}
