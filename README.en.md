@@ -44,7 +44,7 @@ Most password managers store your data in their cloud and charge a monthly fee f
 | **Windows Hello** | Biometric/PIN unlock via DPAPI-protected master key (Windows only) |
 | **Duress password** | Opens a separate decoy vault (`vault-decoy-{id}.enc`) without revealing or touching the real one |
 | **Kill switch** | Destroys the vault, its decoy and its backups on specific password entry; attachments are wiped when no other vault remains |
-| **Recovery** | 12-word BIP39-style phrase encrypted separately from the vault |
+| **Recovery** | 12-word BIP39-style phrase encrypted separately from the vault; can be saved as PDF or TXT at creation and read back from that file during recovery |
 | **Auto-lock** | Configurable timeout with 30-second warning |
 | **Anti-debug** | Detects debugger presence (Windows API / Linux `TracerPid`), exits immediately |
 | **Secure delete** | Overwrites vault files with random bytes before removal |

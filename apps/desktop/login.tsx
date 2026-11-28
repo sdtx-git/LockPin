@@ -5,6 +5,8 @@ import { saveVault, loadVault, setRecoveryKey, checkAuthMode, saveAuthInfo, dele
 import { invoke } from '@tauri-apps/api/core';
 import { APP_NAME, APP_VERSION, PASSWORD_MIN_LENGTH, MAX_LOGIN_ATTEMPTS, LOGIN_LOCKOUT_SECONDS } from '@shared/constants';
 import type { VaultData } from '@core/vault/types';
+import { recoveryPdf, recoveryTxt, wordsFromRecoveryFile } from '@core/vault/recoveryFile';
+import { saveFile } from '@shared/utils';
 
 interface LoginScreenProps {
   onLoginSuccess: (masterPassword: string, vaultData: VaultData, vaultId: string) => void;
@@ -199,6 +201,24 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
     }
   };
 
+  const recoveryFileRef = React.useRef<HTMLInputElement>(null);
+
+  const saveRecovery = async (format: 'pdf' | 'txt') => {
+    try {
+      const data = format === 'pdf' ? recoveryPdf(recoveryWords) : new TextEncoder().encode(recoveryTxt(recoveryWords));
+      await saveFile(`lockpin-frase-de-recuperacao.${format}`, data, format === 'pdf' ? 'application/pdf' : 'text/plain');
+      addToast({ type: 'success', title: `Frase salva em ${format.toUpperCase()}`, description: 'Imprima ou mova para um pendrive e apague a cópia do computador.', duration: 7000 });
+    } catch (err) {
+      addToast({ type: 'error', title: 'Não foi possível salvar', description: err instanceof Error ? err.message : typeof err === 'string' ? err : undefined });
+    }
+  };
+
+  const openRecoveryFile = async (file: File) => {
+    const words = wordsFromRecoveryFile(new Uint8Array(await file.arrayBuffer()));
+    if (!words) { addToast({ type: 'error', title: 'Arquivo não reconhecido', description: 'Use o PDF ou TXT salvo pelo LockPin, ou um texto só com as 12 palavras.' }); return; }
+    setRecoveryInput(words);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter') handleSubmit();
   };
@@ -322,7 +342,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
         {recoveryWords ? (
           <div>
             <p style={{ fontSize: 13, color: 'var(--text-2)', marginBottom: 14 }}>
-              Anote estas 12 palavras, na ordem, e guarde fora do computador. Elas são a única forma de recuperar o vault sem a senha mestra.
+              Anote estas 12 palavras, na ordem, ou salve em PDF ou TXT para imprimir. Guarde fora do computador: elas são a única forma de recuperar o vault sem a senha mestra.
             </p>
             <ol className="mono" style={{
               listStyle: 'none', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6,
@@ -334,20 +354,27 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, hasExi
                 </li>
               ))}
             </ol>
-            <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end' }}>
+            <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              <Button variant="secondary" onClick={() => void saveRecovery('pdf')}>Salvar PDF</Button>
+              <Button variant="secondary" onClick={() => void saveRecovery('txt')}>Salvar TXT</Button>
               <Button onClick={closeRecovery}>Anotei a frase</Button>
             </div>
           </div>
         ) : (
           <div>
-            <FieldGroup label="Frase de recuperação" hint="As 12 palavras, separadas por espaço.">
+            <FieldGroup label="Frase de recuperação" hint="As 12 palavras, separadas por espaço, ou abra o PDF ou TXT salvo.">
               <input
                 type="text" value={recoveryInput} autoFocus
                 onChange={e => setRecoveryInput(e.target.value)}
                 className="input mono"
               />
             </FieldGroup>
+            <input ref={recoveryFileRef} type="file" hidden accept=".pdf,.txt,application/pdf,text/plain" onChange={e => {
+              const file = e.target.files?.[0]; e.target.value = '';
+              if (file) void openRecoveryFile(file);
+            }} />
             <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <span style={{ marginRight: 'auto' }}><Button variant="secondary" onClick={() => recoveryFileRef.current?.click()}>Abrir arquivo</Button></span>
               <Button variant="ghost" onClick={() => setShowRecovery(false)}>Cancelar</Button>
               <Button onClick={handleRecover} disabled={!recoveryInput.trim()}>Recuperar vault</Button>
             </div>

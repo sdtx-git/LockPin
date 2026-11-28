@@ -44,7 +44,7 @@ A maioria dos gerenciadores de senhas guarda seus dados na nuvem deles e cobra u
 | **Windows Hello** | Desbloqueio por biometria/PIN com chave mestra protegida por DPAPI (só Windows) |
 | **Senha de coação** | Abre um cofre isca separado (`vault-decoy-{id}.enc`) sem revelar nem tocar no cofre real |
 | **Kill switch** | Destrói o cofre, a isca e os backups ao digitar uma senha específica; os anexos são apagados quando não resta outro cofre |
-| **Recuperação** | Frase de 12 palavras no estilo BIP39, criptografada separadamente do cofre |
+| **Recuperação** | Frase de 12 palavras no estilo BIP39, criptografada separadamente do cofre; pode ser salva em PDF ou TXT na criação e lida desse arquivo na recuperação |
 | **Bloqueio automático** | Tempo configurável, com aviso 30 segundos antes |
 | **Anti-debug** | Detecta depurador (API do Windows / `TracerPid` no Linux) e encerra na hora |
 | **Exclusão segura** | Sobrescreve os arquivos do cofre com bytes aleatórios antes de removê-los |
