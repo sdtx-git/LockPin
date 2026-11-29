@@ -1,1 +1,5 @@
 *.sh text eol=lf
+index.html linguist-detectable=false
+code/*.ps1 linguist-detectable=false
+docker/*.sh linguist-detectable=false
+src-tauri/gen/android/buildSrc/** linguist-generated
