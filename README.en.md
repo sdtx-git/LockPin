@@ -211,7 +211,6 @@ git push origin v3.0.1
 
 ```bash
 npm run typecheck     # TypeScript check (no emit)
-npm run lint          # ESLint
 npm run test          # Vitest unit tests
 cargo check           # Rust type check (run inside src-tauri/)
 ```

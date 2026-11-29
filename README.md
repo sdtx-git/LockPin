@@ -211,7 +211,6 @@ git push origin v3.0.1
 
 ```bash
 npm run typecheck     # Checagem do TypeScript (sem emitir)
-npm run lint          # ESLint
 npm run test          # Testes unitários com Vitest
 cargo check           # Checagem de tipos do Rust (rodar dentro de src-tauri/)
 ```
